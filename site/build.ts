@@ -177,7 +177,7 @@ for (const d of docLinks) d.group = groupOf.get(d.slug);
 // Docs index: the README's opening, then every page by group.
 {
   const readme = read(join(SRC, "README.md"));
-  const intro = md(readme.slice(0, readme.search(/^## /m)), linker("../", slugs));
+  const intro = md(readme.slice(Math.max(0, readme.search(/^# /m)), readme.search(/^## /m)), linker("../", slugs)); // from the title: skip the logo and badges above it
   const body = `<div class="wrap docs">${sidebar("").replaceAll(DOC_ROOT, "../")}<article class="prose"><h1>parmanu docs</h1>${intro.html}` +
     groups.map(([g, ss]) => `<h2 id="${g.toLowerCase().replace(/\s+/g, "-")}">${esc(g)}</h2><ul class="index">${ss.map((s) =>
       { const t = tally(inventory(rendered.get(s)!.html));

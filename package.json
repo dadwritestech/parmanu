@@ -3,6 +3,8 @@
   "version": "0.4.14",
   "description": "A coding-agent harness that makes small local models plan, verify and ask for help.",
   "homepage": "https://parmanu.dev",
+  "repository": { "type": "git", "url": "git+https://github.com/dadwritestech/parmanu.git" },
+  "bugs": "https://github.com/dadwritestech/parmanu/issues",
   "type": "module",
   "bin": {
     "anu": "src/cli.ts"

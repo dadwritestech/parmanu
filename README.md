@@ -1,3 +1,19 @@
+<p align="center">
+  <a href="https://parmanu.dev">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://parmanu.dev/assets/logo-dark.svg">
+      <img src="https://parmanu.dev/assets/logo.svg" alt="parmanu" width="300">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/parmanu"><img src="https://img.shields.io/npm/v/parmanu?color=c5302a&label=npm" alt="npm version"></a>
+  <a href="https://parmanu.dev/benchmarks/"><img src="https://img.shields.io/badge/polyglot%2C%20Qwen3.5%209B-41%2F45-d9a24a" alt="Aider polyglot: Qwen3.5 9B solves 41 of 45"></a>
+  <a href="https://parmanu.dev/docs/"><img src="https://img.shields.io/badge/docs-parmanu.dev-211d18" alt="docs"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-211d18" alt="MIT license"></a>
+</p>
+
 # parmanu
 
 A coding agent for small local models. parmanu makes a 9B model plan, run your checks, and ask for help instead of guessing.
@@ -8,6 +24,25 @@ parmanu                         # the chat, in a terminal
 parmanu "why does add() fail?"  # the chat, starting with a message
 anu -p "fix the failing test in src/add.ts"   # one headless run, then exit
 ```
+
+## Benchmarks
+
+Aider polyglot, 45 exercises in six languages, graded by the benchmark's own tests in Docker. Every harness gets the same model, the same llama.cpp server and the same limits. Full method, every run and the interactive charts: [parmanu.dev/benchmarks](https://parmanu.dev/benchmarks/).
+
+<p align="center">
+  <img src="https://parmanu.dev/assets/bench/bench-harness.png" alt="What the harness is worth: with Qwen3.5 4B parmanu solves 23 of 45 (next best 14), with 9B 41 (next best 26), with 27B 45 (next best 43)" width="49%">
+  <img src="https://parmanu.dev/assets/bench/bench-time.png" alt="Score against median time per exercise: parmanu is the highest point at each model size" width="49%">
+</p>
+
+<p align="center">
+  <img src="https://parmanu.dev/assets/bench/bench-languages.png" alt="Qwen3.5 9B, exercises solved per language: parmanu leads or ties in C++, Go, Java, JavaScript, Python and Rust" width="98%">
+</p>
+
+The 9B's 41 is the current configuration, tuned on these 45. In the one session where all five harnesses ran back to back it scored 35. On the 180 held-out exercises it was never tuned on, the 9B solves 150 (83%) and the 27B 96%.
+
+<p align="center">
+  <img src="https://parmanu.dev/assets/bench/bench-heldout.png" alt="Held-out, 180 exercises never used for tuning: parmanu with Qwen3.8 27B 96%, parmanu agent with 27B 94%, parmanu with Qwen3.5 9B 83%" width="49%">
+</p>
 
 ## Install
 
