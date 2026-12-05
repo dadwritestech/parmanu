@@ -16,7 +16,7 @@ const SRC = resolve(arg("--src") ?? join(here, ".."));
 const OUT = resolve(arg("--out") ?? join(here, "dist"));
 
 /** Set this to the public repository's URL once there is one; the install steps then start with a clone. */
-const REPO: string | null = null;
+const REPO: string | null = "https://github.com/dadwritestech/parmanu";
 
 const read = (p: string) => readFileSync(p, "utf8").replace(/\r\n?/g, "\n");
 const pkg = JSON.parse(read(join(SRC, "package.json")));

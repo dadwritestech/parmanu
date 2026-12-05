@@ -50,8 +50,12 @@ anu install npm:@parmanu/safety
 anu install npm:@parmanu/playbooks
 ```
 
-The parmanu repo's `.claude-plugin/marketplace.json` lists the same three, so adding the repo with
-`anu marketplace add` gives `safety@parmanu` and the others.
+The [parmanu repo](https://github.com/dadwritestech/parmanu)'s `.claude-plugin/marketplace.json` lists the same three:
+
+```sh
+anu marketplace add github:dadwritestech/parmanu
+anu install safety@parmanu
+```
 
 ## Write your own
 
