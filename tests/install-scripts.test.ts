@@ -150,7 +150,8 @@ describe.skipIf(!powershell)('install.ps1', () => {
     });
   }
 
-  test('installs anu.exe and parmanu.exe after checking the tarball', async () => {
+  // Installing extracts with Windows' own tar.exe, which pwsh on other systems doesn't have.
+  test.skipIf(process.platform !== 'win32')('installs anu.exe and parmanu.exe after checking the tarball', async () => {
     const bin = join(work, 'ps-ok');
     const r = await ps({ PARMANU_ARCH: 'AMD64', PARMANU_BIN_DIR: bin });
     expect(r.err).toBe('');

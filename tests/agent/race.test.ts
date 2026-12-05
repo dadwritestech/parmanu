@@ -64,11 +64,19 @@ describe('helpers', () => {
     expect(m.get('b/c.py')).toBe('y\n');
   });
 
-  test('retarget points a command that names the repo at the copy, in either slash style', () => {
+  // retarget resolves paths for the platform it runs on, so each platform gets its own kind of path.
+  test.skipIf(process.platform !== 'win32')('retarget points a command that names the repo at the copy, in either slash style', () => {
     const root = 'D:/w/ex';
     const cmd = 'docker run --mount type=bind,src=D:/w/ex,dst=/work img && cd D:\\w\\ex';
     expect(retarget(cmd, root, 'D:/w/ex/.anu/race/s0')).toBe(
       'docker run --mount type=bind,src=D:/w/ex/.anu/race/s0,dst=/work img && cd D:\\w\\ex\\.anu\\race\\s0',
+    );
+  });
+
+  test.skipIf(process.platform === 'win32')('retarget points a command that names the repo at the copy (POSIX paths)', () => {
+    const cmd = 'docker run --mount type=bind,src=/w/ex,dst=/work img && cd /w/ex';
+    expect(retarget(cmd, '/w/ex', '/w/ex/.anu/race/s0')).toBe(
+      'docker run --mount type=bind,src=/w/ex/.anu/race/s0,dst=/work img && cd /w/ex/.anu/race/s0',
     );
   });
 
