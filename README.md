@@ -33,11 +33,11 @@ Aider polyglot, 45 exercises in six languages, graded by the benchmark's own tes
 
 <p align="center"><img src="https://parmanu.dev/assets/bench/bench-languages.png" alt="Qwen3.5 9B, exercises solved per language: parmanu leads or ties in C++, Go, Java, JavaScript, Python and Rust" width="100%"></p>
 
-<p align="center"><img src="https://parmanu.dev/assets/bench/bench-time.png" alt="Score against median time per exercise: parmanu is the highest point at each model size" width="560"></p>
+<p align="center"><img src="https://parmanu.dev/assets/bench/bench-time.png" alt="Score against median time per exercise: parmanu is the highest point at each model size" width="505"></p>
 
 The 9B's 41 is the current configuration, tuned on these 45. In the one session where all five harnesses ran back to back it scored 35. On the 180 held-out exercises it was never tuned on, the 9B solves 150 (83%) and the 27B 96%.
 
-<p align="center"><img src="https://parmanu.dev/assets/bench/bench-heldout.png" alt="Held-out, 180 exercises never used for tuning: parmanu with Qwen3.8 27B 96%, parmanu agent with 27B 94%, parmanu with Qwen3.5 9B 83%" width="560"></p>
+<p align="center"><img src="https://parmanu.dev/assets/bench/bench-heldout.png" alt="Held-out, 180 exercises never used for tuning: parmanu with Qwen3.8 27B 96%, parmanu agent with 27B 94%, parmanu with Qwen3.5 9B 83%" width="505"></p>
 
 ## Install
 
