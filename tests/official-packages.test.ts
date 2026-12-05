@@ -167,13 +167,11 @@ describe.skipIf(!npm)('the packed packages install and load', () => {
 });
 
 describe('the parmanu marketplace', () => {
-  test('lists every package under packages/ that parmanu installs, by its npm name', () => {
+  // Relative paths, not npm sources: parmanu 0.4.14 and Claude Code read them, and the clone already has the packages.
+  test('lists every package under packages/ that parmanu installs, by its folder in the repo', () => {
     const cat = readCatalog(join(import.meta.dir, '..'));
     expect(cat.name).toBe('parmanu');
-    const want = ['llamaforge', 'playbooks', 'safety'].map((n) => {
-      const pkg = JSON.parse(readFileSync(join(PKGS, n, 'package.json'), 'utf8'));
-      return { name: n, source: `npm:${pkg.name}`, description: expect.any(String) };
-    });
+    const want = ['llamaforge', 'playbooks', 'safety'].map((n) => ({ name: n, source: join(PKGS, n), description: expect.any(String) }));
     expect(cat.plugins.sort((a, b) => a.name.localeCompare(b.name))).toEqual(want);
   });
 });
