@@ -1,0 +1,21 @@
+{
+  "name": "@parmanu/cli-linux-x64",
+  "version": "0.4.14",
+  "description": "The anu binary of parmanu for linux-x64.",
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "libc": [
+    "glibc"
+  ],
+  "dist": {
+    "shasum": "efc7a3ec242ff6cf40bc50dd38dafd73254a26c0",
+    "tarball": "https://registry.npmjs.org/@parmanu/cli-linux-x64/-/cli-linux-x64-0.4.14.tgz",
+    "integrity": "sha512-oPi1UwSWhpl+GdMkPYpV5NB3UyjM/NiNF0UGsNc8Ccw7/ESFDhJJu8VF3Eb1YMsiXsBt7QCEBj5CJkCKJJAVZg==",
+    "fileCount": 4,
+    "unpackedSize": 99864605
+  }
+}

@@ -1,0 +1,87 @@
+import { spawnSync } from 'node:child_process';
+
+/** Every shell parmanu has running, so an interrupt can kill it with its children. Only parmanu's own PIDs. */
+const live = new Set<number>();
+
+export function trackPid(pid: number): void {
+  live.add(pid);
+}
+
+export function untrackPid(pid: number): void {
+  live.delete(pid);
+}
+
+export function livePids(): number[] {
+  return [...live];
+}
+
+/** The processes under pid, deepest first (POSIX). */
+function descendants(pid: number): number[] {
+  const r = spawnSync('pgrep', ['-P', String(pid)], { encoding: 'utf8' });
+  const kids = (r.stdout ?? '').split(/\s+/).filter(Boolean).map(Number);
+  return kids.flatMap((k) => [...descendants(k), k]);
+}
+
+/** One row of msys `ps`: its own PID, PPID and PGID, and the Windows PID. */
+export interface MsysProc {
+  pid: number;
+  ppid: number;
+  pgid: number;
+  winpid: number;
+}
+
+/** Parses msys `ps` output (`PID PPID PGID WINPID TTY ...`, rows may start with a status letter). */
+export function parseMsysPs(text: string): MsysProc[] {
+  const rows: MsysProc[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^\s*[A-Z]?\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s/.exec(line);
+    if (m) rows.push({ pid: +m[1]!, ppid: +m[2]!, pgid: +m[3]!, winpid: +m[4]! });
+  }
+  return rows;
+}
+
+/**
+ * The Windows PIDs under a Git-bash shell. msys runs each exec through a stub process that exits, so Windows
+ * parent links are broken and taskkill /T misses the children; msys keeps the real tree, which `ps` shows.
+ * Children are found by msys parent, and by process group in case their parent already exited.
+ */
+export function msysDescendants(winpid: number, rows: MsysProc[]): number[] {
+  const root = rows.find((r) => r.winpid === winpid);
+  if (!root) return [];
+  const found = new Set<number>();
+  const walk = (pid: number): void => {
+    for (const r of rows) {
+      if ((r.ppid === pid || r.pgid === root.pid) && r.pid !== root.pid && !found.has(r.pid)) {
+        found.add(r.pid);
+        walk(r.pid);
+      }
+    }
+  };
+  walk(root.pid);
+  return rows.filter((r) => found.has(r.pid) && r.winpid !== winpid).map((r) => r.winpid);
+}
+
+/** Kills one process and everything under it, by PID. Never by image name. */
+export function killTree(pid: number): void {
+  if (process.platform === 'win32') {
+    const ps = spawnSync('bash', ['-c', 'ps'], { encoding: 'utf8' });
+    const pids = [pid, ...msysDescendants(pid, parseMsysPs(ps.stdout ?? ''))];
+    spawnSync('taskkill', ['/T', '/F', ...pids.flatMap((p) => ['/PID', String(p)])], { stdio: 'ignore' });
+    return;
+  }
+  for (const p of [...descendants(pid), pid]) {
+    try {
+      process.kill(p, 'SIGKILL');
+    } catch {
+      // already gone
+    }
+  }
+}
+
+/** Kills every tracked shell tree; returns how many shells there were. */
+export function killAll(): number {
+  const pids = livePids();
+  for (const pid of pids) killTree(pid);
+  live.clear();
+  return pids.length;
+}

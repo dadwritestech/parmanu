@@ -1,0 +1,13 @@
+node_modules/
+.anu/
+dist/
+eval-work/
+eval-results/
+eval-archive/
+eval-work-*/
+temp-repo/
+build/
+launch/
+.env
+.env.*
+*.local.json

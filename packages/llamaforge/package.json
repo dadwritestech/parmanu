@@ -1,0 +1,11 @@
+{
+  "name": "@parmanu/llamaforge",
+  "version": "0.1.0",
+  "description": "parmanu extension: /models, /load and /unload for a local LlamaForge router.",
+  "type": "module",
+  "keywords": ["parmanu-package", "parmanu", "extension", "llamaforge", "llama.cpp"],
+  "homepage": "https://parmanu.dev/docs/packages",
+  "license": "MIT",
+  "parmanu": { "extensions": ["./extensions"] },
+  "files": ["extensions/", "README.md"]
+}

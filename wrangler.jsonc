@@ -1,0 +1,11 @@
+// parmanu.dev: the static site from `bun site/build.ts`, served as Worker static assets.
+// `bun run deploy:site` builds and uploads; the custom_domain route creates parmanu.dev's DNS record and certificate.
+{
+  "name": "parmanu",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./site/dist",
+    "not_found_handling": "404-page"
+  },
+  "routes": [{ "pattern": "parmanu.dev", "custom_domain": true }]
+}

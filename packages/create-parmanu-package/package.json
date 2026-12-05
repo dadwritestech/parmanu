@@ -1,0 +1,12 @@
+{
+  "name": "create-parmanu-package",
+  "version": "0.1.0",
+  "description": "Scaffolds a parmanu package: a skill, extension, theme or hook, with a README and a passing test.",
+  "type": "module",
+  "bin": { "create-parmanu-package": "bin/create.mjs" },
+  "keywords": ["parmanu", "create", "scaffold"],
+  "homepage": "https://parmanu.dev/docs/packages",
+  "license": "MIT",
+  "files": ["bin/", "README.md"],
+  "engines": { "node": ">=18" }
+}

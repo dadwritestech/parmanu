@@ -1,0 +1,212 @@
+import { InfraError } from './client';
+import type { Delta } from './stream';
+import type { ChatRequest, ChatResult, LLM, Message, ToolCall } from './types';
+
+export interface AnthropicOptions {
+  baseUrl: string;
+  apiKey?: string;
+  model: string;
+  /** The output limit when the request sets none. */
+  maxOutput: number;
+  headers?: Record<string, string>;
+  temperature?: number;
+  timeoutMs?: number;
+  retries?: number;
+  backoffMs?: number;
+  fetchFn?: typeof fetch;
+}
+
+type Block = Record<string, unknown> & { type: string };
+type Turn = { role: 'user' | 'assistant'; content: string | Block[] };
+
+const blocksOf = (c: string | Block[]): Block[] => (typeof c === 'string' ? (c ? [{ type: 'text', text: c }] : []) : c);
+
+export class AnthropicClient implements LLM {
+  onDelta?: (d: Delta) => void;
+  /** Thinking blocks of replies that called tools, by tool-call id: the API wants them back with those calls. */
+  private thinking = new Map<string, Block[]>();
+
+  constructor(private o: AnthropicOptions) {}
+
+  /** Messages API turns; also says whether every tool-use turn still has its thinking blocks. */
+  private toWire(messages: Message[]): { system: string; turns: Turn[]; thinkingIntact: boolean } {
+    const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
+    const turns: Turn[] = [];
+    let thinkingIntact = true;
+    const push = (role: Turn['role'], content: string | Block[]) => {
+      const last = turns.at(-1);
+      if (last && last.role === role) last.content = [...blocksOf(last.content), ...blocksOf(content)];
+      else turns.push({ role, content });
+    };
+    for (const m of messages) {
+      if (m.role === 'system') continue;
+      if (m.role === 'tool') {
+        push('user', [{ type: 'tool_result', tool_use_id: m.toolCallId ?? '', content: m.content }]);
+      } else if (m.role === 'assistant' && m.toolCalls?.length) {
+        const kept = this.thinking.get(m.toolCalls[0]!.id);
+        if (!kept) thinkingIntact = false;
+        push('assistant', [
+          ...(kept ?? []),
+          ...(m.content ? [{ type: 'text', text: m.content }] : []),
+          ...m.toolCalls.map((c) => ({ type: 'tool_use', id: c.id, name: c.name, input: c.args })),
+        ]);
+      } else if (m.images?.length) {
+        push('user', [
+          ...blocksOf(m.content),
+          ...m.images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mime, data: i.data } })),
+        ]);
+      } else {
+        push(m.role === 'assistant' ? 'assistant' : 'user', m.content);
+      }
+    }
+    return { system, turns, thinkingIntact };
+  }
+
+  async chat(req: ChatRequest): Promise<ChatResult> {
+    const { system, turns, thinkingIntact } = this.toWire(req.messages);
+    const budget = req.thinkBudget ?? 0;
+    const think = req.think !== false && budget > 0 && thinkingIntact;
+    const maxTokens = req.maxTokens ?? this.o.maxOutput;
+    const body: Record<string, unknown> = {
+      model: this.o.model,
+      max_tokens: think ? Math.max(maxTokens, budget + 1024) : maxTokens,
+      messages: turns,
+    };
+    if (system) body.system = [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }];
+    if (req.tools?.length) {
+      body.tools = req.tools.map((t, i, all) => ({
+        name: t.name,
+        description: t.description,
+        input_schema: t.parameters,
+        ...(i === all.length - 1 ? { cache_control: { type: 'ephemeral' } } : {}),
+      }));
+    }
+    if (think) body.thinking = { type: 'enabled', budget_tokens: Math.max(1024, budget) };
+    else if ((req.temperature ?? this.o.temperature) !== undefined) body.temperature = req.temperature ?? this.o.temperature;
+    if (this.onDelta) body.stream = true;
+
+    const json = await this.post(body, req.signal, req.timeoutMs);
+    const content: Block[] = Array.isArray(json?.content) ? json.content : [];
+    const text = content.filter((b) => b.type === 'text').map((b) => String(b.text ?? '')).join('');
+    const cut = json?.stop_reason === 'max_tokens';
+    let toolCalls: ToolCall[] = content
+      .filter((b) => b.type === 'tool_use')
+      .map((b) => ({ id: String(b.id), name: String(b.name), args: (b.input ?? {}) as Record<string, unknown> }));
+    if (cut) toolCalls = [];
+    const thinkingBlocks = content.filter((b) => b.type === 'thinking' || b.type === 'redacted_thinking');
+    if (toolCalls.length && thinkingBlocks.length) this.thinking.set(toolCalls[0]!.id, thinkingBlocks);
+    const u = json?.usage ?? {};
+    const hit = Number(u.cache_read_input_tokens ?? 0);
+    const prompt = Number(u.input_tokens ?? 0) + hit + Number(u.cache_creation_input_tokens ?? 0);
+    return {
+      content: text,
+      toolCalls,
+      usage: { prompt, completion: Number(u.output_tokens ?? 0) },
+      parseFailures: 0,
+      truncated: cut,
+      ...(hit ? { cache: { hit, prompt } } : {}),
+    };
+  }
+
+  private async post(body: Record<string, unknown>, signal?: AbortSignal, timeoutMs?: number): Promise<any> {
+    const f = this.o.fetchFn ?? fetch;
+    const retries = this.o.retries ?? 3;
+    const backoff = this.o.backoffMs ?? 2000;
+    const url = `${this.o.baseUrl.replace(/\/$/, '')}/messages`;
+    const limit = timeoutMs ?? this.o.timeoutMs ?? 600_000;
+    let lastErr = '';
+    let wait = 0;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      if (signal?.aborted) break;
+      if (attempt > 0) await Bun.sleep(wait || backoff * attempt);
+      wait = 0;
+      try {
+        const res = await f(url, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'anthropic-version': '2023-06-01',
+            ...this.o.headers,
+            ...(this.o.apiKey ? { 'x-api-key': this.o.apiKey } : {}),
+          },
+          body: JSON.stringify(body),
+          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(limit)]) : AbortSignal.timeout(limit),
+        });
+        if (res.ok) return body.stream ? await this.readStream(res) : await res.json();
+        lastErr = `HTTP ${res.status}`;
+        const retryable = res.status === 408 || res.status === 429 || res.status >= 500;
+        if (!retryable) {
+          const detail = await res.text().catch(() => '');
+          throw new InfraError(`LLM request rejected: ${lastErr} ${detail.slice(0, 300)}`.trim());
+        }
+        const ra = Number(res.headers.get('retry-after'));
+        if (Number.isFinite(ra) && ra >= 0 && res.headers.has('retry-after')) wait = Math.min(ra * 1000, 60_000) || 1;
+      } catch (e) {
+        if (e instanceof InfraError) throw e;
+        lastErr = (e as Error).name || 'network error';
+      }
+    }
+    throw new InfraError(`LLM request failed after ${retries + 1} attempts: ${lastErr}`);
+  }
+
+  /** Rebuilds the non-streamed body from the event stream, passing text and thinking to onDelta as they arrive. */
+  private async readStream(res: Response): Promise<any> {
+    const blocks: Block[] = [];
+    const partial: string[] = [];
+    let usage: Record<string, unknown> = {};
+    let stop: string | null = null;
+    const handle = (line: string) => {
+      if (!line.startsWith('data:')) return;
+      let e: any;
+      try {
+        e = JSON.parse(line.slice(5).trim());
+      } catch {
+        return;
+      }
+      if (e.type === 'message_start') usage = { ...e.message?.usage };
+      else if (e.type === 'content_block_start') {
+        blocks[e.index] = { ...e.content_block };
+        partial[e.index] = '';
+      } else if (e.type === 'content_block_delta') {
+        const b = blocks[e.index]!;
+        const d = e.delta ?? {};
+        if (d.type === 'text_delta') {
+          b.text = String(b.text ?? '') + d.text;
+          this.onDelta?.({ content: d.text });
+        } else if (d.type === 'thinking_delta') {
+          b.thinking = String(b.thinking ?? '') + d.thinking;
+          this.onDelta?.({ reasoning: d.thinking });
+        } else if (d.type === 'signature_delta') b.signature = d.signature;
+        else if (d.type === 'input_json_delta') {
+          partial[e.index] += d.partial_json;
+          this.onDelta?.({ tool: String(b.name ?? ''), toolArgs: d.partial_json });
+        }
+      } else if (e.type === 'content_block_stop') {
+        const b = blocks[e.index];
+        if (b?.type === 'tool_use' && partial[e.index]) {
+          try {
+            b.input = JSON.parse(partial[e.index]!);
+          } catch {
+            b.input = {};
+          }
+        }
+      } else if (e.type === 'message_delta') {
+        if (e.delta?.stop_reason) stop = e.delta.stop_reason;
+        usage = { ...usage, ...e.usage };
+      }
+    };
+    const dec = new TextDecoder();
+    let buf = '';
+    for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+      buf += dec.decode(chunk, { stream: true });
+      let nl = buf.indexOf('\n');
+      while (nl >= 0) {
+        handle(buf.slice(0, nl).replace(/\r$/, ''));
+        buf = buf.slice(nl + 1);
+        nl = buf.indexOf('\n');
+      }
+    }
+    handle(buf.trim());
+    return { content: blocks.filter(Boolean), stop_reason: stop, usage };
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "parmanu",
+  "owner": { "name": "parmanu" },
+  "metadata": { "description": "Official parmanu packages: install with anu install <name>@parmanu after anu marketplace add <this repo>." },
+  "plugins": [
+    { "name": "safety", "source": { "source": "npm", "package": "@parmanu/safety" }, "description": "Blocks rm -r outside the project, reading secret files, and force pushes to the default branch." },
+    { "name": "playbooks", "source": { "source": "npm", "package": "@parmanu/playbooks" }, "description": "Skills for Rust, Go, Java, C++, Python and JavaScript: check first, first error first." },
+    { "name": "llamaforge", "source": { "source": "npm", "package": "@parmanu/llamaforge" }, "description": "/models, /load and /unload for a local LlamaForge router." }
+  ]
+}

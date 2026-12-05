@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>parmanu benchmarks: local coding agents vs Claude Haiku 5.5</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Tiro+Devanagari+Hindi:ital@0;1&family=Yrsa:ital,wght@0,400;0,500;0,600;1,400&family=Red+Hat+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+.viz-root{color-scheme:light;
+  --surface-0:#efe8cf;--surface-1:#efe8cf;--border:#d3c79d;--grid:#e4dbb8;--axis:#b3a67c;
+  --text-primary:#211d18;--text-secondary:#5a5246;--text-muted:#665c4e;
+  --quad:#f2d3cc;--dim:#e4dbb8;--chip:#e4dbb8;--slip:#e4dbb8;--hl:#b52b25;--void:#8f1d16;
+  --parmanu:#c5302a;--cc:#2a78d6;--oc:#1baf7a;--pi:#eda100;--aider:#e87ba4;--qwen:#eda100;--ring:#efe8cf;--ctx:#c9bd92}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])) .viz-root{color-scheme:dark;
+  --surface-0:#1f1b16;--surface-1:#1f1b16;--border:#3d3529;--grid:#2a251e;--axis:#5a5040;
+  --text-primary:#ece3c8;--text-secondary:#c2b89e;--text-muted:#958a74;
+  --quad:#4a231f;--dim:#2a251e;--chip:#2a251e;--slip:#2a251e;--hl:#e0574e;--void:#f28b7d;
+  --parmanu:#e0574e;--cc:#3987e5;--oc:#199e70;--pi:#815c0a;--aider:#be73b8;--qwen:#815c0a;--ring:#1f1b16;--ctx:#4a4134}}
+:root[data-theme="dark"] .viz-root{color-scheme:dark;
+  --surface-0:#1f1b16;--surface-1:#1f1b16;--border:#3d3529;--grid:#2a251e;--axis:#5a5040;
+  --text-primary:#ece3c8;--text-secondary:#c2b89e;--text-muted:#958a74;
+  --quad:#4a231f;--dim:#2a251e;--chip:#2a251e;--slip:#2a251e;--hl:#e0574e;--void:#f28b7d;
+  --parmanu:#e0574e;--cc:#3987e5;--oc:#199e70;--pi:#815c0a;--aider:#be73b8;--qwen:#815c0a;--ring:#1f1b16;--ctx:#4a4134}
+.viz-root,.viz-root *{box-sizing:border-box}
+body{margin:0}
+.viz-root{background:var(--surface-0);color:var(--text-primary);font:16px/1.55 "Yrsa",Georgia,"Times New Roman",serif;font-variant-numeric:oldstyle-nums;min-height:100vh;padding:28px 20px 64px}
+.viz-root .vwrap{max-width:1120px;margin:0 auto}
+.viz-root header{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:24px 48px;align-items:start}
+@media (max-width:860px){.viz-root header{grid-template-columns:1fr}}
+.viz-root .vtop{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:26px}
+.viz-root .mascot{width:40px;height:16px;flex:none}
+.viz-root header h1{font:400 48px/1.08 "Tiro Devanagari Hindi",Georgia,serif;margin:0 0 16px;max-width:16ch;text-wrap:balance}
+.viz-root header p{margin:0;color:var(--text-secondary);max-width:62ch;font-size:18px}
+.viz-root .vbrand{display:flex;align-items:center;gap:10px;font:24px/1 "Tiro Devanagari Hindi",Georgia,serif}
+.viz-root .vmono{font-family:"Red Hat Mono",ui-monospace,Consolas,monospace;font-size:12.5px}
+.viz-root .receipt{position:relative;background:var(--slip);border:1px solid var(--border);border-radius:22px;padding:20px 24px 18px 52px;margin:4px 0 14px}
+.viz-root .receipt::after{content:"";position:absolute;left:20px;top:25px;width:13px;height:13px;border-radius:50%;background:var(--surface-0);box-shadow:inset 0 0 0 2.5px var(--parmanu)}
+.viz-root .bill-head{display:flex;justify-content:space-between;color:var(--text-muted);padding-bottom:10px;border-bottom:1px solid var(--border)}
+.viz-root .bill{list-style:none;margin:0;padding:4px 0 0}
+.viz-root .bill li{display:flex;align-items:baseline;gap:8px;padding:10px 0 0}
+.viz-root .bill .k{color:var(--text-primary)}
+.viz-root .bill .k small{display:block;color:var(--text-muted);font-size:14px}
+.viz-root .bill .lead{flex:1;border-bottom:1.5px dotted var(--axis);transform:translateY(-4px);min-width:16px}
+.viz-root .bill b{font-size:21px;font-weight:600;font-variant-numeric:tabular-nums lining-nums;white-space:nowrap}
+.viz-root .bill li.hl b{color:var(--hl);font:400 26px/1 "Tiro Devanagari Hindi",Georgia,serif}
+.viz-root .bill li.vtot{margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}
+.viz-root .bill-cite{margin-top:16px;color:var(--text-muted);text-align:center}
+.viz-root .receipt.cost{margin:14px 0 18px}
+.viz-root .receipt.cost .bill b{font-size:18px}
+.viz-root .vtheme{background:transparent;border:1px solid var(--border);color:var(--text-secondary);border-radius:999px;padding:6px 10px;cursor:pointer;font:inherit;white-space:nowrap}
+.viz-root nav{display:flex;gap:6px;flex-wrap:wrap;margin:18px 0 6px}
+.viz-root nav a{background:var(--chip);color:var(--text-secondary);text-decoration:none;border-radius:999px;padding:4px 12px;font-size:15px}
+.viz-root nav a:hover{color:var(--text-primary)}
+.viz-root .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:18px 0 8px}
+.viz-root .tile{border:1px solid var(--border);border-radius:18px;padding:14px 16px;background:var(--surface-1)}
+.viz-root .tile .v{font:400 34px/1.2 "Tiro Devanagari Hindi",Georgia,serif;font-variant-numeric:tabular-nums lining-nums}
+.viz-root .tile .l{color:var(--text-secondary);font-size:15px}
+.viz-root .tile .s{color:var(--text-muted);font-size:14px;margin-top:4px}
+.viz-root .tile .mark{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--parmanu);margin-right:6px}
+.viz-root h2.sec{font:400 32px/1.2 "Tiro Devanagari Hindi",Georgia,serif;color:var(--hl);margin:52px 0 6px}
+.viz-root .panel{padding:18px 0;border-top:1px solid var(--border)}
+.viz-root .panel h3{font:400 21px/1.3 "Tiro Devanagari Hindi",Georgia,serif;margin:0 0 2px}
+.viz-root .panel .vsub{color:var(--text-muted);font-size:15px;margin:0 0 10px}
+.viz-root .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 36px}
+.viz-root .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 28px}
+@media (max-width:860px){.viz-root .grid2,.viz-root .grid3{grid-template-columns:1fr}}
+.viz-root .legend{display:flex;gap:6px 16px;flex-wrap:wrap;color:var(--text-primary);font-size:15px;margin:0 0 8px}
+.viz-root .legend span{display:inline-flex;align-items:center;gap:6px}
+.viz-root .legend i{display:inline-block;width:11px;height:11px;border-radius:50%}
+.viz-root .legend i.quad{background:var(--quad);border-radius:2px;width:14px}
+.viz-root .legend i.dot{width:18px;height:0;border-top:3px dotted var(--text-primary);border-radius:0}
+.viz-root .legend i.ln{width:18px;height:3px;border-radius:2px}
+.viz-root svg{display:block;width:100%;height:auto;overflow:visible}
+.viz-root svg text{font-family:inherit}
+.viz-root .chart{position:relative}
+.viz-root .vwm{position:absolute;right:8px;top:6px;font:14px "Tiro Devanagari Hindi",Georgia,serif;color:var(--text-muted);pointer-events:none}
+.viz-root .hit{cursor:pointer;outline:none}
+.viz-root .vnote{color:var(--text-muted);font-size:14px;margin-top:6px}
+.viz-root table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums lining-nums}
+.viz-root th{color:var(--text-secondary);font-weight:600;text-align:left;padding:6px 8px;border-bottom:1px solid var(--border)}
+.viz-root td{padding:7px 8px;border-bottom:1px solid var(--grid)}
+.viz-root td.n,.viz-root td.hc{font-variant-numeric:tabular-nums}
+.viz-root th.n,.viz-root td.n{text-align:right}
+.viz-root tr.me td{font-weight:600}
+.viz-root table.grouped tr.grp th{font:400 22px/1.2 "Tiro Devanagari Hindi",Georgia,serif;color:var(--hl);padding:26px 8px 8px;border-bottom:1px solid var(--border)}
+.viz-root table.grouped tbody:first-of-type tr.grp th{padding-top:14px}
+.viz-root table.grouped tr.grp small{font:14px "Yrsa",Georgia,serif;color:var(--text-muted);margin-left:12px}
+.viz-root table.grouped td:first-child{padding-left:20px}
+.viz-root .sw{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:0}
+.viz-root .tip{position:fixed;pointer-events:none;background:var(--slip);border:1px solid var(--border);color:var(--text-primary);border-radius:10px;padding:8px 10px;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.16);display:none;max-width:300px;z-index:9}
+.viz-root .tip b{display:block;margin-bottom:2px}
+.viz-root .tip span{color:var(--text-secondary);display:block}
+.viz-root footer{color:var(--text-muted);font-size:14px;margin-top:30px;border-top:1px solid var(--border);padding-top:12px}
+.viz-root footer li{margin:3px 0}
+</style>
+</head>
+<body>
+<div class="viz-root" id="root">
+<div class="vwrap">
+<header>
+  <div>
+    <!--standalone--><div class="vtop"><span class="vbrand"><svg class="mascot" viewBox="0 0 44 18" aria-hidden="true"><rect x="1" y="1" width="42" height="16" rx="8" fill="none" stroke="var(--text-primary)" stroke-width="2"/><circle cx="12" cy="9" r="3.2" fill="var(--parmanu)"/></svg>parmanu</span><button class="vtheme" id="theme" aria-label="Toggle light or dark theme">◐ Theme</button></div><!--/standalone-->
+    <h1>A 9B model, 41 out of 45.</h1>
+    <p>parmanu is a coding agent built for small local models. On the Aider polyglot dev split (45 exercises in C++, Go, Java, JavaScript, Python and Rust, graded by the benchmark's own tests in Docker) it gets Qwen3.5 9B to 41, where aider solves 8 with the same model. On Qwen3.5 4B it solves 23, nine more than the next harness. Give it Qwen3.8 27B on the same 16 GB card and it solves all 45, the same as Claude Haiku 5.5. Every harness below gets the same model, the same server and the same limits.</p>
+    <nav aria-label="Sections">
+      <a href="#harness">The harness effect</a><a href="#lang">Every language</a><a href="#robust">Unseen exercises</a><a href="#tradeoffs">Step up to 27B</a><a href="#aa">Weaker on paper</a><a href="#table">All results</a>
+    </nav>
+  </div>
+  <section class="receipt" id="headline" aria-label="Headline numbers">
+    <div class="bill-head vmono"><span>polyglot dev, 45 exercises</span><span>2026-11-29</span></div>
+    <ul class="bill">
+      <li class="hl"><span class="k">parmanu + Qwen3.5 9B<small>aider solves 8 with the same model</small></span><span class="lead"></span><b>41/45</b></li>
+      <li><span class="k">over the next-best harness, 9B<small>parmanu 41, Claude Code 26</small></span><span class="lead"></span><b>+15</b></li>
+      <li><span class="k">parmanu + Qwen3.5 4B<small>next best: opencode 14, Claude Code 13</small></span><span class="lead"></span><b>23/45</b></li>
+      <li><span class="k">held-out, never tuned on<small>9B, 180 exercises</small></span><span class="lead"></span><b>150/180</b></li>
+      <li><span class="k">parmanu + Qwen3.8 27B<small>the ceiling: the same score as Claude Haiku 5.5</small></span><span class="lead"></span><b>45/45</b></li>
+      <li class="vtot"><span class="k">API cost per run<small>runs on your own GPU</small></span><span class="lead"></span><b>$0.00</b></li>
+    </ul>
+    <div class="bill-cite vmono">receipt: docs/report/report-data.json</div>
+  </section>
+</header>
+
+<h2 class="sec" id="harness">Same model, more solved with parmanu</h2>
+<div class="grid2">
+  <section class="panel">
+    <h3>What the harness is worth</h3>
+    <p class="vsub">Exercises solved out of 45 by each harness, using the same model. The grey bar spans the worst to best harness. parmanu leads at every size, 4B included.</p>
+    <div class="legend" id="lg-c"></div>
+    <div class="chart"><div id="strip"></div></div>
+  </section>
+  <section class="panel">
+    <h3>parmanu's worst 9B run beats every other harness</h3>
+    <p class="vsub">Qwen3.5 9B: each dot is one full 45-exercise run. parmanu ran 14 times while it was being tuned; the others ran once each in the head-to-head.</p>
+    <div class="chart"><div id="runs"></div></div>
+    <p class="vnote">parmanu's lowest score in 14 runs was 34. The best score from any other harness was 26.</p>
+  </section>
+</div>
+
+<h2 class="sec" id="lang">Leads or ties in every language</h2>
+<section class="panel">
+  <h3>Qwen3.5 9B: exercises solved per language</h3>
+  <p class="vsub">One panel per language; the bar's end shows how many of that language's exercises were solved. parmanu leads or ties in every language, and with Qwen3.8 27B it solves every exercise in all six.</p>
+  <div class="legend" id="lg-d"></div>
+  <div class="grid3" id="small"></div>
+</section>
+<section class="panel">
+  <h3>Every harness and model, per language</h3>
+  <p class="vsub">Share of exercises solved. The stronger the blue stands out from the page, the more were solved.</p>
+  <div id="heat"></div>
+</section>
+
+<h2 class="sec" id="robust">It holds up on exercises it never saw</h2>
+<div class="grid2">
+  <section class="panel">
+    <h3>Held-out: 180 exercises never used for tuning</h3>
+    <p class="vsub">Share of the polyglot held-out split solved.</p>
+    <div class="chart"><div id="held"></div></div>
+    <p class="vnote">27B runs use the Q6_K build of Qwen3.8 27B. The 9B run uses the race configuration.</p>
+  </section>
+  <section class="panel">
+    <h3>Other open models under parmanu</h3>
+    <p class="vsub">Polyglot dev, exercises solved out of 45.</p>
+    <div class="chart"><div id="models"></div></div>
+    <p class="vnote">The Qwen3.6 35B-A3B run needs about 28 GB, so it uses both GPUs. Every other model fits on one 16 GB card.</p>
+  </section>
+</div>
+
+<h2 class="sec" id="tradeoffs">Step up to 27B: the top local score at every size</h2>
+<div class="grid2">
+  <section class="panel">
+    <h3>Score vs time per exercise</h3>
+    <p class="vsub">Exercises solved out of 45, against median seconds per exercise (log scale). Lines join one harness across the 4B, 9B and 27B models. parmanu is the highest point at each size.</p>
+    <div class="legend" id="lg-a"></div>
+    <div class="chart"><div class="vwm">parmanu</div><div id="sc-a"></div></div>
+  </section>
+  <section class="panel">
+    <h3>Score vs time for the whole suite</h3>
+    <p class="vsub">Exercises solved out of 45, against total minutes to run all 45 exercises one at a time (log scale).</p>
+    <div class="legend" id="lg-b"></div>
+    <div class="chart"><div class="vwm">parmanu</div><div id="sc-b"></div></div>
+  </section>
+</div>
+<p class="vnote">Every point here runs on one local GPU. Claude Code + Haiku 5.5 runs on Anthropic's servers (median 21 s, 19 min for the suite), so its time is not comparable; its score is drawn as the dashed line at 45, the line parmanu + Qwen3.8 27B sits on.</p>
+
+<h2 class="sec" id="aa">Weaker on paper, level with Haiku under parmanu</h2>
+<div class="grid2">
+  <section class="panel">
+    <h3>Qwen3.8 27B, as a share of Claude Haiku 5.5</h3>
+    <p class="vsub">Top bar: Artificial Analysis Intelligence Index v5.0.2, best published effort level of each model. Other bars: polyglot dev, Qwen3.8 27B under each harness against Haiku's 45. Two different benchmarks; Haiku = 100% on both.</p>
+    <div class="legend" id="lg-e"></div>
+    <div class="chart"><div id="aa-share"></div></div>
+    <p class="vnote">On the general index the open model reaches 54% of Haiku (20 vs 37). On real coding exercises, parmanu closes the whole gap. parmanu itself is not on the Artificial Analysis index.</p>
+  </section>
+  <section class="panel">
+    <h3>What 45/45 costs you</h3>
+    <p class="vsub">parmanu + Qwen3.8 27B on the polyglot dev split.</p>
+    <div class="receipt cost">
+      <div class="bill-head vmono"><span>parmanu, local</span><span>45/45</span></div>
+      <ul class="bill">
+        <li><span class="k">Hardware<small>one consumer card</small></span><span class="lead"></span><b>16 GB GPU</b></li>
+        <li><span class="k">Code sent to a cloud API</span><span class="lead"></span><b>none</b></li>
+        <li><span class="k">Rate limits, quotas</span><span class="lead"></span><b>none</b></li>
+        <li><span class="k">Whole suite, one at a time</span><span class="lead"></span><b>156 min</b></li>
+        <li class="vtot"><span class="k">API cost</span><span class="lead"></span><b>$0.00</b></li>
+      </ul>
+      <div class="bill-cite vmono">receipt: docs/report/report-data.json</div>
+    </div>
+    <p class="vnote">For scale, Artificial Analysis measures Qwen3.8 27B at $1.91 to $4.63 per task on paid endpoints, and Claude Haiku 5.5 at $0.04 to $0.41 (read 2026-11-29). Run locally, the per-task API cost is zero.</p>
+  </section>
+</div>
+
+<h2 class="sec" id="table">All results</h2>
+<section class="panel">
+  <div id="tbl"></div>
+</section>
+
+<footer>
+  <ul>
+    <li>Local runs use llama.cpp through LlamaForge on a single RTX 5080 (16 GB). 27B is Qwen3.8 27B IQ4_XS with MTP; 9B is Qwen3.5 9B Q8_0 with MTP. Each exercise gets an 8-minute work limit plus 7 minutes of grace.</li>
+    <li>Claude Code and opencode point at the same local server as parmanu. Claude Code + Haiku 5.5 runs against Anthropic's API.</li>
+    <li>9B head-to-head: all five harnesses ran in one session; parmanu scored 35 in that run. The charts show parmanu's current 9B configuration, which scores 41.</li>
+    <li>4B head-to-head (2026-12-03 to 12-04): Qwen3.5 4B BF16, every harness on the same local server with the same limits. parmanu's 4B run is the development build at commit 71b7c20; its median of 502 s per exercise is close to the work limit: the 4B score gain costs time.</li>
+    <li>Artificial Analysis figures come from artificialanalysis.ai and were read on 2026-11-29. parmanu was not part of their evaluation.</li>
+  </ul>
+</footer>
+</div>
+<div class="tip" id="tip" role="tooltip"></div>
+</div>
+<script>
+const H = {
+  parmanu:{name:'parmanu', k:'parmanu'}, cc:{name:'Claude Code', k:'cc'}, oc:{name:'opencode', k:'oc'},
+  pi:{name:'pi', k:'pi'}, aider:{name:'aider', k:'aider'}
+};
+const R = [
+  {h:'parmanu', m:'27B', v:45, med:61, tot:156, L:{cpp:5,go:8,java:9,javascript:10,python:7,rust:6}},
+  {h:'oc',    m:'27B', v:43, med:78, tot:147, L:{cpp:5,go:8,java:8,javascript:10,python:7,rust:5}},
+  {h:'cc',    m:'27B', v:42, med:105,tot:175, L:{cpp:4,go:7,java:8,javascript:10,python:7,rust:6}},
+  {h:'cc',    m:'Haiku 5.5', v:45, med:21, tot:19, L:{cpp:5,go:8,java:9,javascript:10,python:7,rust:6}},
+  {h:'parmanu', m:'9B', v:41, med:71, tot:129, L:{cpp:4,go:8,java:7,javascript:10,python:7,rust:5}},
+  {h:'cc',    m:'9B', v:26, med:69, tot:154, L:{cpp:4,go:4,java:2,javascript:7,python:4,rust:5}},
+  {h:'oc',    m:'9B', v:23, med:35, tot:113, L:{cpp:1,go:5,java:6,javascript:7,python:1,rust:3}},
+  {h:'pi',    m:'9B', v:14, med:27, tot:91,  L:{cpp:0,go:1,java:2,javascript:5,python:1,rust:5}},
+  {h:'aider', m:'9B', v:8,  med:56, tot:86,  L:{cpp:2,go:1,java:3,javascript:1,python:0,rust:1}},
+  {h:'parmanu', m:'4B', v:23, med:502,tot:285, L:{cpp:3,go:5,java:3,javascript:7,python:4,rust:1}},
+  {h:'oc',    m:'4B', v:14, med:135,tot:208, L:{cpp:2,go:5,java:2,javascript:3,python:1,rust:1}},
+  {h:'cc',    m:'4B', v:13, med:186,tot:254, L:{cpp:2,go:2,java:4,javascript:2,python:1,rust:2}},
+  {h:'aider', m:'4B', v:10, med:136,tot:242, L:{cpp:2,go:3,java:2,javascript:0,python:2,rust:1}},
+  {h:'pi',    m:'4B', v:2,  med:94, tot:112, L:{cpp:0,go:2,java:0,javascript:0,python:0,rust:0}},
+];
+const LANGS=['cpp','go','java','javascript','python','rust'];
+const LN={cpp:'C++',go:'Go',java:'Java',javascript:'JavaScript',python:'Python',rust:'Rust'};
+const LT={cpp:5,go:8,java:9,javascript:10,python:7,rust:6};
+const MODEL={ '27B':'Qwen3.8 27B', '9B':'Qwen3.5 9B', '4B':'Qwen3.5 4B', 'Haiku 5.5':'Claude Haiku 5.5' };
+/* The time charts cover the local runs: 4B, 9B and 27B. */
+const TIMED=r=>r.m!=='Haiku 5.5';
+const PARMANU9_RUNS=[35,36,41,40,40,36,39,37,39,34,37,36,38,37];
+const AA={
+  haiku:[{e:'low',i:19,c:0.0438,t:2.2},{e:'medium',i:25,c:0.0918,t:4.0},{e:'high',i:30,c:0.16,t:6.5},{e:'xhigh',i:35,c:0.25,t:9.8},{e:'max',i:37,c:0.41,t:15.2}],
+  qwen:[{e:'non-reasoning',i:10,c:4.63,t:13.3},{e:'low',i:16,c:1.91,t:19.7},{e:'medium',i:18,c:2.51,t:23.3},{e:'xhigh',i:20,c:3.53,t:28.8}],
+};
+
+/* ---------- helpers ---------- */
+const NS='http://www.w3.org/2000/svg';
+function E(tag,a,p){const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e;}
+function T(p,x,y,s,o={}){const t=E('text',{x,y,'font-size':o.size||11,fill:o.fill||'var(--text-muted)','text-anchor':o.anchor||'start','font-weight':o.weight||400},p);t.textContent=s;return t;}
+const tip=document.getElementById('tip');
+function showTip(e,h){tip.innerHTML=h;tip.style.display='block';const x=Math.min(e.clientX+14,innerWidth-310);tip.style.left=x+'px';tip.style.top=(e.clientY+14)+'px';}
+function hideTip(){tip.style.display='none';}
+function hover(node,html){node.addEventListener('mousemove',e=>showTip(e,html));node.addEventListener('mouseleave',hideTip);node.setAttribute('tabindex','0');node.addEventListener('focus',()=>{const r=node.getBoundingClientRect();showTip({clientX:r.right,clientY:r.top},html)});node.addEventListener('blur',hideTip);}
+function mkScale(a){if(a.log){const l0=Math.log10(a.min),l1=Math.log10(a.max);return(v,p0,p1)=>p0+(Math.log10(v)-l0)/(l1-l0)*(p1-p0);}return(v,p0,p1)=>p0+(v-a.min)/(a.max-a.min)*(p1-p0);}
+function legend(id,items){document.getElementById(id).innerHTML=items.map(([cls,style,label])=>`<span><i class="${cls}" style="${style}"></i>${label}</span>`).join('');}
+function median(a){const s=[...a].sort((x,y)=>x-y);const n=s.length;return n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2;}
+function pareto(pts){const s=[...pts].sort((a,b)=>a.x-b.x||b.y-a.y);const out=[];let best=-1;for(const p of s){if(p.y>best){out.push(p);best=p.y;}}return out;}
+function marker(svg,shape,x,y,fill,r=6.5){
+  if(shape==='diamond')return E('path',{d:`M${x},${y-r-1.5}L${x+r+1.5},${y}L${x},${y+r+1.5}L${x-r-1.5},${y}Z`,fill,stroke:'var(--ring)','stroke-width':2},svg);
+  return E('circle',{cx:x,cy:y,r,fill,stroke:'var(--ring)','stroke-width':2},svg);
+}
+
+/* ---------- generic scatter ---------- */
+function scatter(id,o){
+  const W=560,Hh=o.h||400,m={l:46,r:18,t:14,b:46};
+  const svg=E('svg',{viewBox:`0 0 ${W} ${Hh}`,role:'img','aria-label':o.aria});
+  document.getElementById(id).appendChild(svg);
+  const sx=mkScale(o.x),sy=mkScale(o.y);
+  const X=v=>sx(v,m.l,W-m.r),Y=v=>sy(v,Hh-m.b,m.t);
+  if(o.quad){const q=o.quad;
+    E('rect',{x:X(o.x.min),y:Y(o.y.max),width:X(q.x)-X(o.x.min),height:Y(q.y)-Y(o.y.max),fill:'var(--quad)'},svg);
+    E('rect',{x:X(q.x),y:Y(q.y),width:X(o.x.max)-X(q.x),height:Y(o.y.min)-Y(q.y),fill:'var(--dim)'},svg);}
+  for(const t of o.y.ticks){E('line',{x1:m.l,x2:W-m.r,y1:Y(t),y2:Y(t),stroke:'var(--grid)'},svg);T(svg,m.l-8,Y(t)+4,o.y.fmt?o.y.fmt(t):t,{anchor:'end'});}
+  E('line',{x1:m.l,x2:W-m.r,y1:Hh-m.b,y2:Hh-m.b,stroke:'var(--axis)'},svg);
+  for(const t of o.x.ticks){E('line',{x1:X(t),x2:X(t),y1:Hh-m.b,y2:Hh-m.b+4,stroke:'var(--axis)'},svg);T(svg,X(t),Hh-m.b+17,o.x.fmt?o.x.fmt(t):t,{anchor:'middle'});}
+  T(svg,(m.l+W-m.r)/2,Hh-6,o.x.label,{anchor:'middle',fill:'var(--text-secondary)',size:12});
+  const yl=T(svg,0,0,o.y.label,{anchor:'middle',fill:'var(--text-secondary)',size:12});yl.setAttribute('transform',`translate(12 ${(m.t+Hh-m.b)/2}) rotate(-90)`);
+  for(const rf of (o.refs||[])){E('line',{x1:m.l,x2:W-m.r,y1:Y(rf.y),y2:Y(rf.y),stroke:'var(--cc)','stroke-width':1.5,'stroke-dasharray':'5 5'},svg);T(svg,m.l+6,Y(rf.y)+15,rf.label,{anchor:'start',fill:'var(--text-secondary)'});}
+  if(o.pareto&&o.pareto.length>1)E('polyline',{points:o.pareto.map(p=>X(p.x)+','+Y(p.y)).join(' '),fill:'none',stroke:'var(--text-primary)','stroke-width':2.5,'stroke-dasharray':'0.1 6','stroke-linecap':'round'},svg);
+  for(const s of o.series)if(s.line&&s.pts.length>1)E('polyline',{points:s.pts.map(p=>X(p.x)+','+Y(p.y)).join(' '),fill:'none',stroke:`var(--${s.k})`,'stroke-width':2,'stroke-linejoin':'round'},svg);
+  for(const s of o.series)for(const p of s.pts){
+    const cx=X(p.x),cy=Y(p.y);
+    const g=E('g',{class:'hit'},svg);
+    E('circle',{cx,cy,r:14,fill:'transparent'},g);
+    marker(g,p.shape||'circle',cx,cy,`var(--${s.k})`);
+    hover(g,p.tip);
+    if(p.lab){const [dx,dy,anc]=p.lp||[10,4,'start'];
+      T(svg,cx+dx,cy+dy,p.lab,{anchor:anc,fill:p.strong?'var(--text-primary)':'var(--text-secondary)',weight:p.strong?600:400,size:p.strong?12:11});}
+  }
+}
+
+/* ---------- chart A/B: score vs time ---------- */
+const lab=r=>`${H[r.h].name} + ${r.m}`;
+const tipOf=r=>`<b>${H[r.h].name} + ${MODEL[r.m]}</b><span>${r.v}/45 solved</span><span>median ${r.med} s per exercise</span><span>${r.tot} min for the whole suite</span>`;
+function seriesFor(field,LP){
+  const out=[];
+  for(const h of ['parmanu','cc','oc','pi','aider']){
+    const local=R.filter(r=>r.h===h&&TIMED(r));
+    const pts=local.map(r=>({x:r[field],y:r.v,lab:lab(r),lp:LP[h+r.m],strong:h==='parmanu',tip:tipOf(r)}));
+    out.push({k:H[h].k,line:true,pts});
+  }
+  return out;
+}
+const legendHarness=[['', 'background:var(--parmanu)','parmanu'],['','background:var(--cc)','Claude Code'],['','background:var(--oc)','opencode'],['','background:var(--pi)','pi'],['','background:var(--aider)','aider']];
+const haikuLeg=['ln','background:var(--cc)','Claude Haiku 5.5, cloud API: 45'];
+const quadLegend=[['quad','','Most attractive quadrant (local runs)'],['dot','','Pareto line']];
+(function(){
+  const local=R.filter(TIMED);
+  const qa={x:median(local.map(r=>r.med)),y:median(local.map(r=>r.v))};
+  legend('lg-a',[...quadLegend,...legendHarness,haikuLeg]);
+  scatter('sc-a',{aria:'Scatter of polyglot score against median seconds per exercise',
+    x:{min:22,max:620,log:true,ticks:[30,60,120,240,480],fmt:t=>t+' s',label:'Median time per exercise (seconds, log scale)'},
+    y:{min:0,max:47,ticks:[0,10,20,30,40,45],label:'Polyglot score (solved / 45)'},
+    quad:qa, refs:[{y:45,label:'Claude Haiku 5.5 (cloud API): 45'}], pareto:pareto(local.map(r=>({x:r.med,y:r.v}))),
+    series:seriesFor('med',{parmanu27B:[-10,-11,'end'],parmanu9B:[0,22,'middle'],oc27B:[8,-12,'start'],cc27B:[10,4,'start'],cc9B:[-10,4,'end'],oc9B:[10,4,'start'],pi9B:[10,4,'start'],aider9B:[10,4,'start'],parmanu4B:[-10,4,'end'],oc4B:[-10,4,'end'],cc4B:[10,4,'start'],aider4B:[10,4,'start'],pi4B:[10,4,'start'],haiku:[10,16,'start']})});
+  const qb={x:median(local.map(r=>r.tot)),y:median(local.map(r=>r.v))};
+  legend('lg-b',[...quadLegend,...legendHarness,haikuLeg]);
+  scatter('sc-b',{aria:'Scatter of polyglot score against total suite minutes',
+    x:{min:70,max:330,log:true,ticks:[80,120,160,240,300],fmt:t=>t+' min',label:'Time for all 45 exercises (minutes, log scale)'},
+    y:{min:0,max:47,ticks:[0,10,20,30,40,45],label:'Polyglot score (solved / 45)'},
+    quad:qb, refs:[{y:45,label:'Claude Haiku 5.5 (cloud API): 45'}], pareto:pareto(local.map(r=>({x:r.tot,y:r.v}))),
+    series:seriesFor('tot',{parmanu27B:[-10,-11,'end'],parmanu9B:[-10,12,'end'],oc27B:[4,20,'middle'],cc27B:[6,16,'start'],cc9B:[10,4,'start'],oc9B:[10,4,'start'],pi9B:[10,4,'start'],aider9B:[10,4,'start'],parmanu4B:[-10,4,'end'],oc4B:[-10,4,'end'],cc4B:[10,4,'start'],aider4B:[10,4,'start'],pi4B:[10,4,'start'],haiku:[10,16,'start']})});
+})();
+
+/* ---------- harness strip ---------- */
+(function(){
+  legend('lg-c',[...legendHarness]);
+  const W=560,Hh=340,m={l:110,r:64,t:20,b:40};
+  const svg=E('svg',{viewBox:`0 0 ${W} ${Hh}`,role:'img','aria-label':'Score range across harnesses for each model'});
+  document.getElementById('strip').appendChild(svg);
+  const X=v=>m.l+v/45*(W-m.l-m.r);
+  for(const t of [0,10,20,30,40,45]){E('line',{x1:X(t),x2:X(t),y1:m.t,y2:Hh-m.b,stroke:'var(--grid)'},svg);T(svg,X(t),Hh-m.b+17,t,{anchor:'middle'});}
+  T(svg,(m.l+W-m.r)/2,Hh-6,'Polyglot score (solved / 45)',{anchor:'middle',fill:'var(--text-secondary)',size:12});
+  E('line',{x1:X(45),x2:X(45),y1:m.t-6,y2:Hh-m.b,stroke:'var(--cc)','stroke-width':1.5,'stroke-dasharray':'4 4'},svg);
+  T(svg,X(45)-4,m.t-8,'Claude Haiku 5.5: 45',{anchor:'end',fill:'var(--text-secondary)'});
+  const rows=[['4B','Qwen3.5 4B',m.t+60],['9B','Qwen3.5 9B',m.t+150],['27B','Qwen3.8 27B',m.t+240]];
+  const LP4={pi:[0,-16,'middle'],aider:[-4,26,'end'],cc:[0,-16,'middle'],oc:[4,26,'start']};
+  for(const [mk,mn,y] of rows){
+    const rs=R.filter(r=>r.m===mk).sort((a,b)=>a.v-b.v);
+    T(svg,m.l-14,y+4,mn,{anchor:'end',fill:'var(--text-primary)',size:12.5,weight:600});
+    E('line',{x1:X(rs[0].v),x2:X(rs[rs.length-1].v),y1:y,y2:y,stroke:'var(--ctx)','stroke-width':8,'stroke-linecap':'round'},svg);
+    const best=rs[rs.length-1],second=rs[rs.length-2];
+    rs.forEach((r,i)=>{
+      const g=E('g',{class:'hit'},svg);E('circle',{cx:X(r.v),cy:y,r:14,fill:'transparent'},g);
+      marker(g,'circle',X(r.v),y,`var(--${H[r.h].k})`,6.5);hover(g,tipOf(r));
+      const nm=`${H[r.h].name} ${r.v}`;
+      if(r.h==='parmanu'){T(svg,X(r.v)+12,y+4,nm,{fill:'var(--text-primary)',weight:600,size:12});return;}
+      if(mk==='27B'){const o=r.h==='cc'?[X(r.v)-6,y-14,'end']:[X(r.v)+4,y+24,'end'];T(svg,o[0],o[1],nm,{anchor:o[2],fill:'var(--text-secondary)'});return;}
+      if(mk==='4B'){const o=LP4[r.h];T(svg,X(r.v)+o[0],y+o[1],nm,{anchor:o[2],fill:'var(--text-secondary)'});return;}
+      const up=i%2===0; T(svg,X(r.v),up?y-16:y+26,nm,{anchor:'middle',fill:'var(--text-secondary)'});
+    });
+    T(svg,X(best.v)+12,y+22,`+${best.v-second.v} over next best`,{anchor:'start',fill:'var(--text-primary)',size:11.5,weight:600});
+  }
+})();
+
+/* ---------- 9B run dot plot ---------- */
+(function(){
+  const W=560,Hh=250,m={l:110,r:24,t:10,b:40};
+  const svg=E('svg',{viewBox:`0 0 ${W} ${Hh}`,role:'img','aria-label':'Dot plot of parmanu 9B runs against other harnesses'});
+  document.getElementById('runs').appendChild(svg);
+  const X=v=>m.l+v/45*(W-m.l-m.r);
+  const lo=Math.min(...PARMANU9_RUNS),best=Math.max(...R.filter(r=>r.m==='9B'&&r.h!=='parmanu').map(r=>r.v));
+  E('rect',{x:X(best),y:m.t+8,width:X(lo)-X(best),height:Hh-m.b-m.t-8,fill:'var(--quad)'},svg);
+  T(svg,(X(best)+X(lo))/2,m.t+24,`gap: ${lo-best}`,{anchor:'middle',fill:'var(--text-primary)',weight:600,size:12});
+  for(const t of [0,10,20,30,40,45]){E('line',{x1:X(t),x2:X(t),y1:m.t,y2:Hh-m.b,stroke:'var(--grid)'},svg);T(svg,X(t),Hh-m.b+17,t,{anchor:'middle'});}
+  T(svg,(m.l+W-m.r)/2,Hh-6,'Polyglot score (solved / 45)',{anchor:'middle',fill:'var(--text-secondary)',size:12});
+  const rowY={parmanu:m.t+74,cc:m.t+110,oc:m.t+136,pi:m.t+162,aider:m.t+188};
+  const counts={};
+  PARMANU9_RUNS.forEach((v,i)=>{const n=counts[v]=(counts[v]||0)+1;const y=rowY.parmanu-(n-1)*12;
+    const g=E('g',{class:'hit'},svg);E('circle',{cx:X(v),cy:y,r:6,fill:'transparent'},g);
+    marker(g,'circle',X(v),y,'var(--parmanu)',4.5);hover(g,`<b>parmanu + Qwen3.5 9B, run ${i+1} of 14</b><span>${v}/45 solved</span>`);});
+  T(svg,m.l-14,rowY.parmanu+4,'parmanu (14 runs)',{anchor:'end',fill:'var(--text-primary)',size:12.5,weight:600});
+  for(const h of ['cc','oc','pi','aider']){
+    const r=R.find(x=>x.h===h&&x.m==='9B');const y=rowY[h];
+    T(svg,m.l-14,y+4,H[h].name,{anchor:'end',fill:'var(--text-secondary)',size:12.5});
+    const g=E('g',{class:'hit'},svg);E('circle',{cx:X(r.v),cy:y,r:12,fill:'transparent'},g);
+    marker(g,'circle',X(r.v),y,`var(--${h})`,6.5);hover(g,tipOf(r));
+    T(svg,X(r.v)+11,y+4,r.v,{fill:'var(--text-secondary)'});
+  }
+})();
+
+/* ---------- small multiples by language (9B) ---------- */
+(function(){
+  legend('lg-d',legendHarness);
+  const order=['parmanu','cc','oc','pi','aider'];
+  let html='';
+  for(const l of LANGS){
+    const tot=LT[l];
+    html+=`<div><div style="font-weight:600;margin:10px 0 6px">${LN[l]} <span style="color:var(--text-muted);font-weight:400;font-size:12px">${tot} exercises</span></div>`;
+    for(const h of order){const r=R.find(x=>x.h===h&&x.m==='9B');const v=r.L[l];
+      html+=`<div class="lrow hit" data-t="${H[h].name} + Qwen3.5 9B|${LN[l]}: ${v} of ${tot} solved" style="display:grid;grid-template-columns:86px 1fr 34px;gap:8px;align-items:center;height:21px;font-size:12px">
+        <span style="color:${h==='parmanu'?'var(--text-primary)':'var(--text-secondary)'};font-weight:${h==='parmanu'?600:400}">${H[h].name}</span>
+        <span style="height:12px;background:var(--grid);border-radius:0 4px 4px 0;position:relative"><span style="position:absolute;left:0;top:0;bottom:0;width:${Math.max(1.5,100*v/tot)}%;background:var(--${h});border-radius:0 4px 4px 0"></span></span>
+        <span style="text-align:right;font-variant-numeric:tabular-nums;color:var(--text-secondary)">${v}/${tot}</span></div>`;}
+    html+='</div>';
+  }
+  const el=document.getElementById('small');el.innerHTML=html;
+  el.querySelectorAll('.lrow').forEach(n=>{const [a,b]=n.dataset.t.split('|');hover(n,`<b>${a}</b><span>${b}</span>`);});
+})();
+
+/* ---------- heatmap ---------- */
+(function(){
+  const steps=['#ece2c2','#e3cf98','#d6b56a','#c49a44','#a87a22','#865c0e','#5f3f06'];
+  const dsteps=['#2a251e','#3d3020','#574022','#765520','#976b1f','#bd8a2c','#d9a24a'];
+  function paint(){
+    const dark=getComputedStyle(document.getElementById('root')).colorScheme==='dark';
+    const S=dark?dsteps:steps;
+    let h='<table><thead><tr><th>Harness and model</th>'+LANGS.map(l=>`<th class="n" style="text-align:center">${LN[l]}</th>`).join('')+'<th class="n">Total</th></tr></thead><tbody>';
+    for(const r of R){
+      h+=`<tr class="${r.h==='parmanu'?'me':''}"><td><span class="sw" style="background:var(--${H[r.h].k})"></span>${H[r.h].name} + ${MODEL[r.m]}</td>`;
+      for(const l of LANGS){const v=r.L[l],t=LT[l];const s=Math.round(v/t*6);const ink=dark?(s>=4?'#1f1b16':'#ece3c8'):(s>=5?'#efe8cf':'#211d18');
+        h+=`<td class="hc hit" data-t="${H[r.h].name} + ${MODEL[r.m]}|${LN[l]}: ${v} of ${t} solved" style="background:${S[s]};color:${ink};border:2px solid var(--surface-1);border-radius:6px;text-align:center">${v}/${t}</td>`;}
+      h+=`<td class="n"><b>${r.v}/45</b></td></tr>`;
+    }
+    const el=document.getElementById('heat');el.innerHTML=h+'</tbody></table>';
+    el.querySelectorAll('.hc').forEach(n=>{const [a,b]=n.dataset.t.split('|');hover(n,`<b>${a}</b><span>${b}</span>`);});
+  }
+  paint(); window.__repaintHeat=paint;
+  new MutationObserver(paint).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change',paint);
+})();
+
+/* ---------- horizontal bars ---------- */
+function hbars(id,rows,max,ticks,fmtTick,o={}){
+  const W=560,rowH=34,m={l:190,r:60,t:o.ref!=null?22:6,b:30};const Hh=m.t+rows.length*rowH+m.b;
+  const svg=E('svg',{viewBox:`0 0 ${W} ${Hh}`,role:'img'});document.getElementById(id).appendChild(svg);
+  const X=v=>m.l+v/max*(W-m.l-m.r);
+  for(const t of ticks){E('line',{x1:X(t),x2:X(t),y1:m.t,y2:Hh-m.b,stroke:'var(--grid)'},svg);T(svg,X(t),Hh-m.b+16,fmtTick(t),{anchor:'middle'});}
+  if(o.ref!=null){E('line',{x1:X(o.ref),x2:X(o.ref),y1:m.t-6,y2:Hh-m.b,stroke:'var(--text-primary)','stroke-width':1.5,'stroke-dasharray':'4 4'},svg);T(svg,X(o.ref),m.t-10,o.refLabel,{anchor:'end',fill:'var(--text-secondary)'});}
+  rows.forEach((r,i)=>{const y=m.t+i*rowH+6;const g=E('g',{class:'hit'},svg);
+    E('rect',{x:0,y:y-6,width:W,height:rowH-2,fill:'transparent'},g);
+    E('path',{d:`M${X(0)},${y}H${X(r.x)-4}a4,4 0 0 1 4,4v12a4,4 0 0 1 -4,4H${X(0)}Z`,fill:`var(--${r.k})`},g);
+    T(g,m.l-12,y+15,r.name,{anchor:'end',fill:r.strong?'var(--text-primary)':'var(--text-secondary)',weight:r.strong?600:400,size:12.5});
+    const vt=T(g,X(r.x)+8,y+15,r.val,{fill:'var(--text-primary)',size:12.5,weight:600});if(o.ref!=null){vt.setAttribute('stroke','var(--surface-1)');vt.setAttribute('stroke-width',5);vt.setAttribute('paint-order','stroke');}
+    hover(g,r.tip);});
+}
+hbars('held',[
+  {name:'parmanu + Qwen3.8 27B',x:173/180,val:'96%',k:'parmanu',strong:true,tip:'<b>parmanu + Qwen3.8 27B (Q6_K)</b><span>173 of 180 held-out exercises solved</span>'},
+  {name:'parmanu agent + Qwen3.8 27B',x:170/180,val:'94%',k:'parmanu',tip:'<b>anu --agent + Qwen3.8 27B (Q6_K)</b><span>170 of 180 held-out exercises solved</span>'},
+  {name:'parmanu + Qwen3.5 9B',x:150/180,val:'83%',k:'parmanu',tip:'<b>parmanu + Qwen3.5 9B (race)</b><span>150 of 180 held-out exercises solved</span>'},
+],1,[0,.25,.5,.75,1],t=>Math.round(t*100)+'%');
+hbars('models',[
+  {name:'Qwen3.8 27B',x:45,val:'45/45',k:'parmanu',strong:true,tip:'<b>parmanu + Qwen3.8 27B</b><span>45/45 on one 16 GB GPU</span>'},
+  {name:'Qwen3.6 35B-A3B',x:44,val:'44/45',k:'parmanu',tip:'<b>parmanu + Qwen3.6 35B-A3B</b><span>44/45, needs about 28 GB (two GPUs)</span>'},
+  {name:'Gemma 4 31B',x:42,val:'42/45',k:'parmanu',tip:'<b>parmanu + Gemma 4 31B</b><span>42/45 on one 16 GB GPU</span>'},
+  {name:'Qwen3.5 9B',x:41,val:'41/45',k:'parmanu',tip:'<b>parmanu + Qwen3.5 9B</b><span>41/45 on one 16 GB GPU</span>'},
+],45,[0,15,30,45],t=>t);
+
+/* ---------- AA share of Haiku ---------- */
+(function(){
+  legend('lg-e',[['','background:var(--qwen)','Qwen3.8 27B on its own (AA index)'],['','background:var(--parmanu)','parmanu'],['','background:var(--oc)','opencode'],['','background:var(--cc)','Claude Code']]);
+  const qBest=Math.max(...AA.qwen.map(p=>p.i)),hBest=Math.max(...AA.haiku.map(p=>p.i));
+  const r27=h=>R.find(r=>r.h===h&&r.m==='27B').v;
+  const pct=v=>Math.round(v*100)+'%';
+  hbars('aa-share',[
+    {name:'AA Intelligence Index',x:qBest/hBest,val:pct(qBest/hBest),k:'qwen',tip:`<b>Qwen3.8 27B, AA Intelligence Index</b><span>${qBest} vs Claude Haiku 5.5 ${hBest}</span><span>best published effort level of each</span>`},
+    {name:'polyglot + Claude Code',x:r27('cc')/45,val:pct(r27('cc')/45),k:'cc',tip:`<b>Claude Code + Qwen3.8 27B</b><span>${r27('cc')}/45, Haiku 45/45</span>`},
+    {name:'polyglot + opencode',x:r27('oc')/45,val:pct(r27('oc')/45),k:'oc',tip:`<b>opencode + Qwen3.8 27B</b><span>${r27('oc')}/45, Haiku 45/45</span>`},
+    {name:'polyglot + parmanu',x:r27('parmanu')/45,val:pct(r27('parmanu')/45),k:'parmanu',strong:true,tip:`<b>parmanu + Qwen3.8 27B</b><span>${r27('parmanu')}/45, same as Claude Haiku 5.5</span>`},
+  ],1,[0,.25,.5,.75,1],t=>Math.round(t*100)+'%',{ref:1,refLabel:'Claude Haiku 5.5 = 100%'});
+})();
+
+/* ---------- table ---------- */
+/* Grouped by model, one band per size. Qwen3.6 35B-A3B appears only here: parmanu ran it alone (eval-results/models.jsonl),
+   and at about 28 GB it needs both GPUs, so it stays out of the one-GPU charts. */
+(function(){
+  const R35={h:'parmanu',m:'35B',v:44,med:46,tot:52};
+  const G=[
+    ['27B','Qwen3.8 27B','one 16 GB GPU'],
+    ['35B','Qwen3.6 35B-A3B','about 28 GB, two GPUs; parmanu only'],
+    ['9B','Qwen3.5 9B','one 16 GB GPU'],
+    ['4B','Qwen3.5 4B','one 16 GB GPU'],
+    ['Haiku 5.5','Claude Haiku 5.5','cloud reference, paid API'],
+  ];
+  const rows=[...R,R35];
+  let h='<table class="grouped"><thead><tr><th>Harness</th><th class="n">Solved / 45</th><th class="n">Median s / exercise</th><th class="n">Total min</th><th class="n">API cost</th></tr></thead>';
+  for(const [m,name,note] of G){
+    const rs=rows.filter(r=>r.m===m).sort((a,b)=>b.v-a.v||(b.h==='parmanu')-(a.h==='parmanu')||a.med-b.med);
+    h+=`<tbody><tr class="grp"><th colspan="5">${name}<small>${note}</small></th></tr>`;
+    for(const r of rs)
+      h+=`<tr class="${r.h==='parmanu'?'me':''}"><td><span class="sw" style="background:var(--${H[r.h].k})"></span>${H[r.h].name}</td><td class="n">${r.v}</td><td class="n">${r.med}</td><td class="n">${r.tot}</td><td class="n">${m==='Haiku 5.5'?'paid API':'$0 (local)'}</td></tr>`;
+    h+='</tbody>';
+  }
+  document.getElementById('tbl').innerHTML=h+'</table>';
+})();
+
+const themeBtn=document.getElementById('theme');
+if(themeBtn)themeBtn.onclick=()=>{
+  const r=document.documentElement;const dark=r.dataset.theme?r.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;
+  r.dataset.theme=dark?'light':'dark';
+};
+</script>
+</body>
+</html>

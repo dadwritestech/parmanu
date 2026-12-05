@@ -1,0 +1,26 @@
+{
+  "name": "parmanu",
+  "version": "0.4.14",
+  "description": "A coding-agent harness that makes small local models plan, verify and ask for help.",
+  "homepage": "https://parmanu.dev",
+  "type": "module",
+  "bin": {
+    "anu": "src/cli.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "build": "bun scripts/build.ts",
+    "install-cli": "bun scripts/build.ts --install",
+    "docs:cli": "bun -e \"await Bun.write('docs/cli.md', (await import('./src/cli-options.ts')).cliReference())\"",
+    "site": "bun site/build.ts",
+    "site:serve": "bun site/serve.ts",
+    "deploy:site": "bun site/build.ts && bunx wrangler@4 deploy",
+    "release": "bun scripts/release.ts"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/bun": "^1.4.4",
+    "typescript": "^7.0.2"
+  }
+}

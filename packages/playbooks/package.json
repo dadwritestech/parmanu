@@ -1,0 +1,11 @@
+{
+  "name": "@parmanu/playbooks",
+  "version": "0.1.0",
+  "description": "parmanu skills for Rust, Go, Java, C++, Python and JavaScript: the check-first, first-error-first loop small models need.",
+  "type": "module",
+  "keywords": ["parmanu-package", "parmanu", "skills"],
+  "homepage": "https://parmanu.dev/docs/packages",
+  "license": "MIT",
+  "parmanu": { "skills": ["./skills"] },
+  "files": ["skills/", "README.md"]
+}

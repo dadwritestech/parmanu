@@ -1,0 +1,11 @@
+{
+  "name": "@parmanu/safety",
+  "version": "0.1.0",
+  "description": "parmanu extension: blocks rm -r outside the project, reads of secret files, and force pushes to the default branch.",
+  "type": "module",
+  "keywords": ["parmanu-package", "parmanu", "extension"],
+  "homepage": "https://parmanu.dev/docs/packages",
+  "license": "MIT",
+  "parmanu": { "extensions": ["./extensions"] },
+  "files": ["extensions/", "README.md"]
+}
