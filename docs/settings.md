@@ -79,6 +79,7 @@ Finer controls for those switches, for tuning and evals:
 | `ANU_RESTART_TOKENS` | `16000` | the conversation must be at least this long before a restart |
 | `ANU_RESTART_MAX` | `2` | restarts per run |
 | `ANU_ADAPTIVE_THINK` | `0` | `1`: on a model served with reasoning off, ask it to think on the turns that plan a fix |
+| `ANU_TAMPER` | `on` | `off`: let the agent weaken the checks. When on, a write, edit or command that deletes a test, removes assertions, adds skips, or changes `anu.toml`, `conftest.py` or a file the task says not to change is put back at once, and the model is told why. Asking to "update/add/remove the tests" allows test edits. |
 
 ## Library index
 

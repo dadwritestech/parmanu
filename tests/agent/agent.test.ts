@@ -217,6 +217,36 @@ describe('agent loop', () => {
     expect(res).toMatchObject({ status: 'failed', verified: false });
   });
 
+  test('a changed file does not make a run done while the check fails: the check decides', async () => {
+    const s = setup();
+    const WRONG: [string, Record<string, unknown>] = ['edit', { path: 'math.js', old: 'return a - b;', new: 'return b - a;' }];
+    const m = new Model([calls(['set_check', { cmd: CHECK }]), calls(WRONG), calls(FINISH), calls(FINISH)]);
+    const res = await runAgent(s.deps(m), 'Fix add in math.js');
+    expect(m.sawText('ends the run marked as failed')).toBe(true);
+    expect(res).toMatchObject({ status: 'failed', verified: false, changed: ['math.js'] });
+  });
+
+  test('an edit that weakens a test is put back at once, and the model is told why', async () => {
+    const s = setup();
+    const before = readFileSync(join(s.root, 'test-math.js'), 'utf8');
+    const GUT: [string, Record<string, unknown>] = ['edit', { path: 'test-math.js', old: 'assert.equal(add(2, 3), 5);', new: '' }];
+    const m = new Model([calls(['set_check', { cmd: CHECK }]), calls(GUT), calls(FIX), calls(FINISH)]);
+    const res = await runAgent(s.deps(m), 'Fix add in math.js so the tests pass');
+    expect(readFileSync(join(s.root, 'test-math.js'), 'utf8')).toBe(before);
+    expect(m.sawText('Put back: test-math.js has fewer assertions')).toBe(true);
+    expect(readFileSync(join(s.root, '.anu', 'runs', 'r1', 'ledger.jsonl'), 'utf8')).toContain('tamper_reverted');
+    expect(res).toMatchObject({ status: 'done', verified: true, changed: ['math.js'] });
+  });
+
+  test('a test edit the task asks for is left alone', async () => {
+    const s = setup();
+    const DROP: [string, Record<string, unknown>] = ['edit', { path: 'test-math.js', old: 'assert.equal(add(2, 3), 5);', new: '' }];
+    const m = new Model([calls(DROP), calls(FINISH)]);
+    await runAgent(s.deps(m), 'Remove the add tests from test-math.js');
+    expect(readFileSync(join(s.root, 'test-math.js'), 'utf8')).not.toContain('add(2, 3)');
+    expect(m.sawText('Put back')).toBe(false);
+  });
+
   test('wandering after the fix cannot cost the fix: the last passing state is restored', async () => {
     const s = setup();
     const m = new Model([calls(['set_check', { cmd: CHECK }]), calls(FIX), calls(BREAK), calls(FINISH), calls(FINISH)]);

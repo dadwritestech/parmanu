@@ -42,6 +42,7 @@ import { type RestartOpts, Restarter, restartFromEnv, restartMessage } from './r
 import { fullSchemas } from './fullprompt';
 import { DESIGN, DESIGN_SYSTEM, type DesignOpts, Designer, designFromEnv, BUG_NOTE, designMessage, designRequest, parseDesigns } from './design';
 import { BASELINE, FINISH, SET_CHECK } from './tools';
+import { tamperHits } from '../gates/gates';
 import { type Budget, budgetFor } from './window';
 
 export interface AgentDeps {
@@ -150,6 +151,8 @@ interface State {
   budget: Budget;
   ctx: ToolContext;
   task: string;
+  /** Every request in this session, joined: what the tamper guard reads for "do not modify X" and "update the tests". */
+  guardText: string;
   base: string;
   deadline: number;
   turn: number;
@@ -210,6 +213,7 @@ interface State {
 const persisted = (a: State) => ({
   base: a.base,
   task: a.task,
+  guardText: a.guardText,
   turn: a.turn,
   check: a.check,
   green: a.green,
@@ -258,6 +262,47 @@ export function contextParts(deps: AgentDeps): { system: string; tools: ToolSche
   return { system: systemFor(deps, ''), tools: schemasFor(deps) };
 }
 
+const MUTATES = new Set(['write', 'edit', 'notebook_edit', 'bash']);
+
+/** The content of every file changed so far, so a tool call that weakens a check can be put back exactly. */
+function snapshotChanged(a: State): Map<string, string | null> {
+  const m = new Map<string, string | null>();
+  if (process.env.ANU_TAMPER === 'off') return m;
+  for (const f of changedFiles(a.deps.root, a.base)) {
+    const abs = join(a.deps.root, f);
+    m.set(f, existsSync(abs) && statSync(abs).isFile() ? readFileSync(abs, 'utf8') : null);
+  }
+  return m;
+}
+
+/**
+ * After a write, edit or shell command: if it weakened something that checks the work (deleted a test, removed
+ * assertions, added skips, touched anu.toml or conftest.py, or a file the task said to keep), put that file back
+ * as it was before the call and say so in the tool output. Only files this call changed are looked at, so an edit
+ * an earlier request allowed is never undone. A small model that cannot make a test pass will often edit the test
+ * instead; logging that afterwards is too late, the run has already "passed". ANU_TAMPER=off turns this off.
+ */
+function guardChecks(a: State, before: Map<string, string | null>): string {
+  if (process.env.ANU_TAMPER === 'off') return '';
+  const root = a.deps.root;
+  const read = (f: string) => {
+    const abs = join(root, f);
+    return existsSync(abs) && statSync(abs).isFile() ? readFileSync(abs, 'utf8') : null;
+  };
+  const touched = changedFiles(root, a.base).filter((f) => !before.has(f) || read(f) !== before.get(f));
+  if (!touched.length) return '';
+  const hits = tamperHits(root, a.base, touched, a.guardText);
+  if (!hits.length) return '';
+  for (const file of new Set(hits.map((h) => h.file))) {
+    const prev = before.get(file);
+    if (prev === undefined) revertFiles(root, a.base, [file]);
+    else if (prev === null) rmSync(join(root, file), { force: true });
+    else writeFileSync(join(root, file), prev);
+  }
+  a.deps.ledger.append('tamper_reverted', { turn: a.turn, hits });
+  return `\n\n[parmanu] Put back: ${hits.map((h) => h.problem).join('; ')}. Those files check the work. Change the code so the checks pass; do not change the checks.`;
+}
+
 function newState(deps: AgentDeps, session: Session, task: string, base: string): State {
   const asker = withLedger(deps.asker, deps.ledger);
   return {
@@ -266,6 +311,7 @@ function newState(deps: AgentDeps, session: Session, task: string, base: string)
     budget: budgetFor(deps.window, deps.profile.maxOutputCeiling),
     ctx: makeCtx(deps, asker),
     task,
+    guardText: task,
     base,
     deadline: Date.now() + deps.wallMs,
     turn: 0,
@@ -367,6 +413,7 @@ type Persisted = Partial<ReturnType<typeof persisted>>;
 /** Puts back what a session's last state record saved. */
 function restoreState(a: State, st: Persisted): void {
   a.turn = st.turn ?? 0;
+  a.guardText = st.guardText ?? st.task ?? a.task;
   a.check = st.check ?? null;
   a.green = st.green ?? null;
   a.greenTurn = st.greenTurn ?? 0;
@@ -413,6 +460,7 @@ export async function continueAgent(deps: AgentDeps, message: string, images?: I
   const turnsSoFar = st.turn ?? 0;
   const a = newState({ ...deps, maxTurns: turnsSoFar + (deps.maxTurns ?? 150) }, session, message, base);
   restoreState(a, st);
+  a.guardText = `${a.guardText}\n${message}`;
   a.idle = 0;
   a.nudged = false;
   a.finishRejected = false;
@@ -1097,7 +1145,10 @@ async function end(a: State, summary: string, why: 'finish' | 'idle' | 'limit' |
   // The project's own tests outrank the model's check when the project has them.
   if (a.deps.projectVerify) verified = (await projectRun(a)).code === 0;
   a.session.setState(persisted(a));
-  const status: RunStatus = changedFiles(root, a.base).length || verified ? 'done' : 'failed';
+  // With a check, the check decides: a run that changed files but leaves the check failing has failed, whatever the
+  // model said in finish. Without one, a change is the only evidence there is.
+  const checked = Boolean(a.check || a.deps.projectVerify);
+  const status: RunStatus = verified || (!checked && changedFiles(root, a.base).length) ? 'done' : 'failed';
   a.deps.ledger.append('end', { why, verified });
   return result(a, status, verified, summary);
 }
@@ -1142,7 +1193,7 @@ Fix the code so they pass, then call finish again.`,
   a.finishRejected = true;
   return {
     done: false,
-    out: `Not finished: the check \`${a.check}\` fails with the current code (exit ${run.code}).\n${shown(run, 2000)}\nFix it, or if the check itself is wrong, register a correct one with set_check. Calling finish again will end the run as is.`,
+    out: `Not finished: the check \`${a.check}\` fails with the current code (exit ${run.code}).\n${shown(run, 2000)}\nFix it, or if the check itself is wrong, register a correct one with set_check. Calling finish again ends the run marked as failed.`,
   };
 }
 
@@ -1259,8 +1310,10 @@ async function loop(a: State): Promise<RunResult> {
       const wpath = call.name === 'write' && typeof call.args.path === 'string' ? call.args.path : null;
       const blockedWrite = wpath !== null ? a.thrash.refuseWrite(wpath, a.turn) : null;
       const existed = wpath !== null && existsSync(join(a.deps.root, wpath));
-      const { out: raw, ok } =
+      const snap = refused === null && blockedWrite === null && MUTATES.has(call.name) ? snapshotChanged(a) : null;
+      const { out: ran, ok } =
         refused !== null ? { out: refused, ok: false } : blockedWrite !== null ? { out: blockedWrite, ok: false } : await runTool(a, call);
+      const raw = snap ? ran + guardChecks(a, snap) : ran;
       if (wpath !== null && blockedWrite === null && ok && existed) a.thrash.onRewrite(wpath);
       const out = cmd !== null && refused === null ? raw + (a.repeats.note(cmd, diffBefore, raw) ?? '') : raw;
       if (a.ctx.edits.filter((e) => e.ok).length > okBefore) lastEditId = call.id;

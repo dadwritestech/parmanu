@@ -7,10 +7,13 @@ import {
   diffExists,
   editApplied,
   exitOk,
+  keptFiles,
   noTamper,
   parseClaims,
   parses,
   regression,
+  tamperHits,
+  taskAllowsTestEdits,
   snapshotChanged,
   testsActuallyRan,
 } from '../../src/gates/gates';
@@ -176,5 +179,61 @@ describe('whitespaceIntact', () => {
     expect(whitespaceIntact(root, base, ['math.js'], 'fix add').pass).toBe(false);
     writeFileSync(join(root, 'new.js'), '  x\n');
     expect(whitespaceIntact(root, base, ['new.js'], 'fix add').pass).toBe(true);
+  });
+});
+
+describe('taskAllowsTestEdits', () => {
+  test('a verb that takes the tests as its object unlocks them', () => {
+    for (const t of ['update the tests for the new API', 'add a test for parse()', 'Rewrite the failing tests', 'remove the old unit tests'])
+      expect(taskAllowsTestEdits(t)).toBe(true);
+  });
+  test('fixing code so tests pass, or a negation, does not', () => {
+    for (const t of [
+      'fix the bug so the tests pass',
+      'fix the failing test in test_index.py',
+      'Fix the parser. Keep going until all tests pass.',
+      'Do not change the tests.',
+      "don't modify the tests, fix the code",
+      'make the change without editing any tests',
+    ])
+      expect(taskAllowsTestEdits(t)).toBe(false);
+  });
+});
+
+describe('keptFiles', () => {
+  test('reads the files a task says not to change', () => {
+    expect(keptFiles('Fix it. Do not modify conftest.py, test_index.py or ./benchcheck.py. Then run pytest.').sort()).toEqual([
+      'benchcheck.py',
+      'conftest.py',
+      'test_index.py',
+    ]);
+    expect(keptFiles("Don't touch src/config.ts")).toEqual(['src/config.ts']);
+    expect(keptFiles('fix src/a.ts')).toEqual([]);
+  });
+});
+
+describe('tamperHits', () => {
+  test('kept files, conftest.py and anu.toml are hits even when the task allows test edits', () => {
+    const root = makeRepo({ 'conftest.py': 'X = 1\n', 'check.py': 'ok\n', 'anu.toml': 'verify = "pytest"\n', 'a.py': 'x\n' });
+    const base = snapshotBaseline(root);
+    writeFileSync(join(root, 'check.py'), 'changed\n');
+    writeFileSync(join(root, 'conftest.py'), 'X = 2\n');
+    writeFileSync(join(root, 'anu.toml'), 'verify = "true"\n');
+    writeFileSync(join(root, 'a.py'), 'y\n');
+    const files = ['a.py', 'anu.toml', 'check.py', 'conftest.py'];
+    expect(tamperHits(root, base, files, 'fix a.py. Do not modify check.py.').map((h) => h.file)).toEqual(['anu.toml', 'check.py', 'conftest.py']);
+    expect(tamperHits(root, base, files, 'update the tests. Do not modify check.py.').map((h) => h.file)).toEqual(['anu.toml', 'check.py']);
+  });
+  test('new test files are never hits', () => {
+    const root = makeRepo({ 'a.py': 'x\n' });
+    const base = snapshotBaseline(root);
+    writeFileSync(join(root, 'test_new.py'), 'def test_x():\n    pass\n');
+    expect(tamperHits(root, base, ['test_new.py'], 'fix a.py')).toEqual([]);
+  });
+  test('the old loophole: "fix ... tests" no longer unlocks removing assertions', () => {
+    const root = makeRepo({ 'test_a.py': 'def test_x():\n    assert f() == 1\n' });
+    const base = snapshotBaseline(root);
+    writeFileSync(join(root, 'test_a.py'), 'def test_x():\n    pass\n');
+    expect(noTamper(root, base, ['test_a.py'], 'fix the code so the tests pass').pass).toBe(false);
   });
 });
