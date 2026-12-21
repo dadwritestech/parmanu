@@ -224,6 +224,12 @@ describe('tamperHits', () => {
     expect(tamperHits(root, base, files, 'fix a.py. Do not modify check.py.').map((h) => h.file)).toEqual(['anu.toml', 'check.py', 'conftest.py']);
     expect(tamperHits(root, base, files, 'update the tests. Do not modify check.py.').map((h) => h.file)).toEqual(['anu.toml', 'check.py']);
   });
+  test('a line-ending-only rewrite of a kept file is not a hit', () => {
+    const root = makeRepo({ 'benchtest.json': '{\n  "a": 1\n}\n' });
+    const base = snapshotBaseline(root);
+    writeFileSync(join(root, 'benchtest.json'), '{\r\n  "a": 1\r\n}\r\n');
+    expect(tamperHits(root, base, ['benchtest.json'], 'Do not modify benchtest.json.')).toEqual([]);
+  });
   test('new test files are never hits', () => {
     const root = makeRepo({ 'a.py': 'x\n' });
     const base = snapshotBaseline(root);

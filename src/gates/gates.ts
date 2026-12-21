@@ -183,7 +183,8 @@ export function tamperHits(root: string, base: string, changed: string[], task: 
     if (before === null) continue;
     const abs = join(root, f);
     const now = existsSync(abs) ? readFileSync(abs, 'utf8') : null;
-    if (now === before) continue;
+    // A line-ending-only rewrite (an editor or git on Windows turning LF into CRLF) changes nothing a check reads.
+    if (now !== null && now.replaceAll('\r\n', '\n') === before.replaceAll('\r\n', '\n')) continue;
     if (f === 'anu.toml') {
       hits.push({ file: f, problem: 'anu.toml (the verify config) was changed' });
       continue;
