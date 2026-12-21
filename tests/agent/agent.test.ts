@@ -708,6 +708,24 @@ export function mul(a, b) {
     expect(m.requests[0].timeoutMs).toBeGreaterThan(800_000);
   });
 
+  test('a reply cut off at the output limit raises the cap to the free room and says how to write a big file', async () => {
+    const s = setup();
+    const m = new Model([calls(['set_check', { cmd: CHECK }]), { content: '', truncated: true }, calls(FIX), calls(FINISH)]);
+    const res = await runAgent(s.deps(m), 'Fix add in math.js');
+    expect(res).toMatchObject({ status: 'done', verified: true });
+    const reserve = m.requests[0].maxTokens!;
+    expect(reserve).toBe(Math.floor(32768 * 0.2));
+    expect(m.requests[1].maxTokens).toBe(reserve);
+    const next = m.requests[2];
+    expect(next.maxTokens!).toBeGreaterThan(reserve);
+    expect(next.messages.at(-1)!.content).toContain('skeleton');
+    expect(next.messages.at(-1)!.content).toContain(`${reserve} tokens`);
+    // Still inside the window with a margin, by the same estimate the session uses.
+    const est = next.messages.reduce((t, x) => t + Math.ceil((x.content.length + JSON.stringify(x.toolCalls ?? []).length) / 3.2) + 6, 0);
+    expect(est + next.maxTokens!).toBeLessThanOrEqual(32768 * 0.92);
+    expect(s.ledger.ofType('output_cut')).toEqual([expect.objectContaining({ cap: reserve })]);
+  });
+
   test('a transient 5xx on a turn is retried with backoff; the run finishes', async () => {
     const s = setup();
     let fails = 2;

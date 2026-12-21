@@ -155,6 +155,8 @@ interface State {
   overflows: number;
   /** Transient server failures (5xx, dropped connection) since the last reply that got through. */
   transients: number;
+  /** Set once a reply is cut off at the output limit: from then on each reply may use the free room (outCap). */
+  outRaised: boolean;
   ctx: ToolContext;
   task: string;
   /** Every request in this session, joined: what the tamper guard reads for "do not modify X" and "update the tests". */
@@ -317,6 +319,7 @@ function newState(deps: AgentDeps, session: Session, task: string, base: string)
     budget: budgetFor(deps.window, deps.profile.maxOutputCeiling),
     overflows: 0,
     transients: 0,
+    outRaised: false,
     ctx: makeCtx(deps, asker),
     task,
     guardText: task,
@@ -491,6 +494,22 @@ export async function compactNow(deps: AgentDeps, task: string, focus?: string):
   await compact(a, 'manual', focus?.trim() || undefined);
   return { before, after: session.tokens() };
 }
+
+/**
+ * The output cap for the next reply: the reserve, or once a reply has been cut off, the room the window has left after
+ * the prompt, less a 10% margin for the estimate, up to the model's ceiling.
+ */
+export function outCap(a: Pick<State, 'budget' | 'outRaised' | 'session' | 'deps'>): number {
+  const { reserve, window } = a.budget;
+  if (!a.outRaised) return reserve;
+  const free = window - a.session.tokens() - Math.floor(window * 0.1) - 512;
+  return Math.max(reserve, Math.min(a.deps.profile.maxOutputCeiling, free));
+}
+
+export const OUTPUT_CUT = (cap: number, next: number) =>
+  `Your reply hit the output limit (${cap} tokens) before a complete tool call, so nothing ran.${next > cap ? ` The limit is now ${next} tokens.` : ''} ` +
+  'If you were writing a large file, write a short skeleton first, then add the rest with edit calls of at most about 150 lines each. ' +
+  'Otherwise think less and call a tool.';
 
 /** Waits before replaying a turn after a transient server failure; the run gives up after the last one. */
 export const TRANSIENT_BACKOFF_MS = [5_000, 15_000, 30_000];
@@ -1259,7 +1278,7 @@ async function loop(a: State): Promise<RunResult> {
     const chat = deps.llm.chat({
       messages: session.messages,
       tools: schemasFor(deps),
-      maxTokens: a.budget.reserve,
+      maxTokens: outCap(a),
       thinkBudget: a.deep ? think.deep : think.routine,
       ...(adaptive ? { think: a.deep } : {}),
       ...(a.loops.temperature(deps.profile.temperature) !== undefined ? { temperature: a.loops.temperature(deps.profile.temperature) } : {}),
@@ -1310,7 +1329,13 @@ async function loop(a: State): Promise<RunResult> {
     if (r.toolCalls.length === 0) {
       a.noCall++;
       if (r.truncated) {
-        session.push({ role: 'user', content: 'Your reply hit the output limit before any tool call. Think less, then act with a tool call.' });
+        // The reserve (20% of the window) is too small for one whole-file write of a real app: 9B kanban hit the
+        // 6553-token cap 22 times and never wrote index.html, with the prompt at 15K of 32K. Use the free room from now on.
+        const cap = outCap(a);
+        a.outRaised = true;
+        const next = outCap(a);
+        deps.ledger.append('output_cut', { turn: a.turn, cap, next });
+        session.push({ role: 'user', content: OUTPUT_CUT(cap, next) });
         continue;
       }
       session.push({ role: 'assistant', content: r.content });
