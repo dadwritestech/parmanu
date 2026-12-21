@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type AgentDeps, DEFAULT_THINK, resumeAgent, runAgent, thinkFromEnv, adaptiveThinkFromEnv } from '../../src/agent/agent';
+import { type AgentDeps, DEFAULT_THINK, resumeAgent, runAgent, thinkFromEnv, adaptiveThinkFromEnv, isTransient } from '../../src/agent/agent';
 import { HeadlessAsker } from '../../src/ask/asker';
 import { Ledger } from '../../src/ledger/ledger';
 import { InfraError } from '../../src/llm/client';
@@ -706,6 +706,32 @@ export function mul(a, b) {
     const m = new Model([calls(['read', { path: 'math.js' }], ['set_check', { cmd: CHECK }]), calls(FIX), calls(FINISH)]);
     await runAgent({ ...s.deps(m), wallMs: 900_000 }, 'Fix add in math.js');
     expect(m.requests[0].timeoutMs).toBeGreaterThan(800_000);
+  });
+
+  test('a transient 5xx on a turn is retried with backoff; the run finishes', async () => {
+    const s = setup();
+    let fails = 2;
+    const m = new Model([calls(['read', { path: 'math.js' }], ['set_check', { cmd: CHECK }]), calls(FIX), calls(FINISH)]);
+    const llm: LLM = {
+      async chat(req) {
+        if (m.requests.length === 1 && fails-- > 0) throw new InfraError('LLM request failed after 2 attempts: HTTP 500');
+        return m.chat(req);
+      },
+    };
+    const res = await runAgent({ ...s.deps(llm), transientBackoffMs: [0, 0, 0] }, 'Fix add in math.js');
+    expect(res).toMatchObject({ status: 'done', verified: true });
+    expect(s.ledger.ofType('transient_retry')).toHaveLength(2);
+  });
+
+  test('transient failures past the retry budget, and rejections, still end the run as infra_error', async () => {
+    const s = setup();
+    const llm: LLM = { async chat() { throw new InfraError('LLM request failed after 2 attempts: HTTP 503'); } };
+    const res = await runAgent({ ...s.deps(llm), transientBackoffMs: [0, 0] }, 'Fix add in math.js');
+    expect(res.status).toBe('infra_error');
+    expect(s.ledger.ofType('transient_retry')).toHaveLength(2);
+    expect(isTransient(new InfraError('LLM request rejected: HTTP 401'))).toBe(false);
+    expect(isTransient(new InfraError('LLM request failed after 1 attempts: TimeoutError'))).toBe(false);
+    expect(isTransient(new InfraError('LLM request failed after 2 attempts: network error'))).toBe(true);
   });
 
   test('a run cut off by an infrastructure error resumes from its session file with its check', async () => {

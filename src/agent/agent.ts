@@ -86,6 +86,8 @@ export interface AgentDeps {
   restart?: RestartOpts | null;
   /** Design switch on stall (design.ts); null turns it off, undefined reads ANU_DESIGN. */
   design?: DesignOpts | null;
+  /** Waits before retrying a turn after a transient server failure; tests pass [0, 0, 0]. */
+  transientBackoffMs?: number[];
   /** Call-site hint on a repeated compile error (callsite.ts); undefined reads ANU_CALLSITE. */
   callsite?: boolean;
   /** Hang guard: scaled check timeout and a hang note (hang.ts); undefined reads ANU_HANG. */
@@ -151,6 +153,8 @@ interface State {
   budget: Budget;
   /** Context-overflow rejections since the last reply that got through. */
   overflows: number;
+  /** Transient server failures (5xx, dropped connection) since the last reply that got through. */
+  transients: number;
   ctx: ToolContext;
   task: string;
   /** Every request in this session, joined: what the tamper guard reads for "do not modify X" and "update the tests". */
@@ -312,6 +316,7 @@ function newState(deps: AgentDeps, session: Session, task: string, base: string)
     session,
     budget: budgetFor(deps.window, deps.profile.maxOutputCeiling),
     overflows: 0,
+    transients: 0,
     ctx: makeCtx(deps, asker),
     task,
     guardText: task,
@@ -485,6 +490,16 @@ export async function compactNow(deps: AgentDeps, task: string, focus?: string):
   const before = session.tokens();
   await compact(a, 'manual', focus?.trim() || undefined);
   return { before, after: session.tokens() };
+}
+
+/** Waits before replaying a turn after a transient server failure; the run gives up after the last one. */
+export const TRANSIENT_BACKOFF_MS = [5_000, 15_000, 30_000];
+
+/** A failure worth replaying: the server answered 5xx or the connection dropped. Rejections (4xx) and timeouts are not. */
+export function isTransient(e: unknown): boolean {
+  if (!(e instanceof InfraError) || e instanceof ContextOverflowError) return false;
+  const m = e.message;
+  return m.startsWith('LLM request failed') && !m.endsWith('TimeoutError') && !m.endsWith('AbortError');
 }
 
 async function guarded(a: State): Promise<RunResult> {
@@ -1268,9 +1283,20 @@ async function loop(a: State): Promise<RunResult> {
         a.turn--;
         continue;
       }
+      const backoff = deps.transientBackoffMs ?? TRANSIENT_BACKOFF_MS;
+      if (isTransient(e) && a.transients < backoff.length) {
+        // A 5xx or a dropped connection after the client's own retry (35B pixel: one HTTP 500 ended a run that had
+        // just saved a green checkpoint). Wait longer each time, never past the deadline, and replay the same turn.
+        const wait = Math.min(backoff[a.transients++], Math.max(0, a.deadline - Date.now() - 1000));
+        deps.ledger.append('transient_retry', { turn: a.turn, n: a.transients, waitMs: wait, error: (e as Error).message });
+        await Bun.sleep(wait);
+        a.turn--;
+        continue;
+      }
       throw e;
     }
     a.overflows = 0;
+    a.transients = 0;
     if (!r) {
       stop.abort();
       chat.catch(() => {});
