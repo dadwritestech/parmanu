@@ -66,3 +66,24 @@ test('a check piped through tail keeps the failing exit code', async () => {
   const ok = await runShell(pipefail('echo all good | tail -1'), makeRepo({}), 10_000);
   expect(ok.code).toBe(0);
 });
+
+// qwen3.5-9b wrote a whole page with one `cat > index.html <<EOF ... EOF` command: on Windows the command line passed
+// the 32,767-character CreateProcess limit, Bun.spawn threw ENAMETOOLONG and the whole agent died (2 of 9 tasks).
+test('runShell runs a command longer than the OS command-line limit', async () => {
+  const root = makeRepo({});
+  const body = 'x'.repeat(60_000);
+  const r = await runShell(`cat > big.txt <<'EOF'\n${body}\nEOF\nwc -c < big.txt`, root, 20_000);
+  expect(r.code).toBe(0);
+  expect(r.output.trim()).toBe('60001');
+});
+
+test('runShell keeps $0-style args and exit codes for a long command', async () => {
+  const r = await runShell(`# ${'y'.repeat(40_000)}\necho "$PWD" >/dev/null; exit 7`, makeRepo({}), 20_000);
+  expect(r.code).toBe(7);
+});
+
+test('runShell turns a spawn failure into a tool error instead of throwing', async () => {
+  const r = await runShell('echo hi', makeRepo({}) + '/no-such-dir', 5_000);
+  expect(r.code).toBe(126);
+  expect(r.output).toContain('could not start');
+});

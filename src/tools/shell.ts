@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { trackPid, untrackPid } from './procs';
 
 export interface ShellResult {
@@ -38,6 +41,9 @@ const DEADLINE = 'command -v timeout >/dev/null && exec timeout -k 5 "$0" bash -
 export const pipefail = (cmd: string) => `(set -o pipefail) 2>/dev/null && set -o pipefail
 ${cmd}`;
 
+/** Commands longer than this run from a temp script file: Windows' CreateProcess limit is 32,767 characters. */
+export const LONG_CMD = 8_000;
+
 /** On Windows this needs Git Bash on PATH; set ANU_SHELL to point at another bash. */
 export function shellArgv(cmd: string, env: Record<string, string | undefined> = process.env, timeoutMs?: number): string[] {
   const pre = execPrefix(env);
@@ -62,7 +68,29 @@ export async function runShell(
     : opts.exec !== undefined
       ? { ...cleanEnv(), ANU_EXEC: opts.exec }
       : cleanEnv();
-  const p = Bun.spawn(shellArgv(cmd, env, timeoutMs), { cwd, env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
+  let argv = shellArgv(cmd, env, timeoutMs);
+  let scriptDir: string | undefined;
+  // A model writing a whole file with one heredoc can pass the OS command-line limit (32,767 chars on Windows), and
+  // Bun.spawn then throws ENAMETOOLONG and kills the agent. Run long commands from a script file instead. Behind an
+  // ANU_EXEC prefix the file would not be visible inside the container, so those keep the argv form.
+  if (cmd.length > LONG_CMD && !execPrefix(env).length) {
+    scriptDir = mkdtempSync(join(tmpdir(), 'anu-cmd-'));
+    const script = join(scriptDir, 'cmd.sh').replaceAll('\\', '/');
+    writeFileSync(script, cmd);
+    argv = [argv[0]!, script];
+  }
+  const cleanup = () => {
+    if (scriptDir) rmSync(scriptDir, { recursive: true, force: true });
+  };
+  let p: ReturnType<typeof Bun.spawn<'ignore', 'pipe', 'pipe'>>;
+  try {
+    p = Bun.spawn(argv, { cwd, env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
+  } catch (e) {
+    cleanup();
+    // Any spawn failure (missing cwd, missing shell, a limit) is the model's to see and fix, never a crash.
+    return { code: 126, output: `could not start the command: ${(e as Error).message}`, timedOut: false };
+  }
+  void p.exited.finally(cleanup);
   trackPid(p.pid);
   void p.exited.then(() => untrackPid(p.pid));
   const collect = Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
