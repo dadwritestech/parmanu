@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { trackPid, untrackPid } from './procs';
+import { GROUP_FILE, killTree, trackPid, untrackPid } from './procs';
 
 export interface ShellResult {
   code: number;
@@ -68,16 +68,20 @@ export async function runShell(
     : opts.exec !== undefined
       ? { ...cleanEnv(), ANU_EXEC: opts.exec }
       : cleanEnv();
-  let argv = shellArgv(cmd, env, timeoutMs);
+  // Git bash records its msys PID so a child it leaves running can be found and killed when parmanu exits.
+  const marked = process.platform === 'win32' && !execPrefix(env).length && !env.ANU_SHELL;
+  if (marked) env.ANU_PGFILE = GROUP_FILE;
+  const script = marked ? `echo $$ >>"$ANU_PGFILE" 2>/dev/null\n${cmd}` : cmd;
+  let argv = shellArgv(script, env, timeoutMs);
   let scriptDir: string | undefined;
   // A model writing a whole file with one heredoc can pass the OS command-line limit (32,767 chars on Windows), and
   // Bun.spawn then throws ENAMETOOLONG and kills the agent. Run long commands from a script file instead. Behind an
   // ANU_EXEC prefix the file would not be visible inside the container, so those keep the argv form.
-  if (cmd.length > LONG_CMD && !execPrefix(env).length) {
+  if (script.length > LONG_CMD && !execPrefix(env).length) {
     scriptDir = mkdtempSync(join(tmpdir(), 'anu-cmd-'));
-    const script = join(scriptDir, 'cmd.sh').replaceAll('\\', '/');
-    writeFileSync(script, cmd);
-    argv = [argv[0]!, script];
+    const file = join(scriptDir, 'cmd.sh').replaceAll('\\', '/');
+    writeFileSync(file, script);
+    argv = [argv[0]!, file];
   }
   const cleanup = () => {
     if (scriptDir) rmSync(scriptDir, { recursive: true, force: true });
@@ -99,7 +103,8 @@ export async function runShell(
   const first = await Promise.race([collect, timeout]);
   clearTimeout(timer);
   if (first === 'timeout') {
-    p.kill();
+    // The whole tree: p.kill() ended only the shell and left `sleep 30 & server &` children running.
+    killTree(p.pid);
     // A killed shell can leave children holding the pipes open, so wait at most 2 s for partial output.
     const partial = await Promise.race([collect, Bun.sleep(2000).then(() => ['', '', 124] as const)]);
     return { code: 124, output: `${partial[0]}${partial[1]}\n[timed out after ${Math.round(timeoutMs / 1000)}s]`, timedOut: true };

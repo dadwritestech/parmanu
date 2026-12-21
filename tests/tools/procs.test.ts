@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { tmpdir } from 'node:os';
-import { killAll, livePids, msysDescendants, parseMsysPs } from '../../src/tools/procs';
+import { spawnSync } from 'node:child_process';
+import { killAll, killStrays, livePids, msysDescendants, parseMsysPs, strayGroups } from '../../src/tools/procs';
 import { runShell } from '../../src/tools/shell';
 
 describe('procs', () => {
@@ -21,6 +22,31 @@ describe('procs', () => {
     await Bun.sleep(50);
     expect(livePids()).toEqual([]);
   });
+});
+
+/** Processes still alive in the given msys process groups. */
+const inGroups = (groups: number[]) =>
+  parseMsysPs(spawnSync('bash', ['-c', 'ps'], { encoding: 'utf8' }).stdout ?? '').filter((r) => groups.includes(r.pgid)).length;
+
+describe.if(process.platform === 'win32')('strays (a server the model left running with &)', () => {
+  test('killStrays ends a child the shell left behind after it exited', async () => {
+    const r = await runShell('sleep 30 >/dev/null 2>&1 & echo started', tmpdir(), 10_000);
+    expect(r.output).toContain('started');
+    const groups = strayGroups();
+    expect(groups.length).toBeGreaterThan(0);
+    expect(inGroups(groups)).toBeGreaterThan(0);
+    expect(killStrays()).toBeGreaterThan(0);
+    expect(inGroups(groups)).toBe(0);
+    expect(strayGroups()).toEqual([]);
+  }, 20_000);
+
+  test('a timed-out command is killed with its children, not just the shell', async () => {
+    const r = await runShell('sleep 30 & sleep 30', tmpdir(), 1_500);
+    expect(r.timedOut).toBe(true);
+    const groups = strayGroups();
+    expect(inGroups(groups)).toBe(0);
+    killStrays();
+  }, 20_000);
 });
 
 describe('msys process table', () => {

@@ -1,4 +1,7 @@
 import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 /** Every shell parmanu has running, so an interrupt can kill it with its children. Only parmanu's own PIDs. */
 const live = new Set<number>();
@@ -83,5 +86,32 @@ export function killAll(): number {
   const pids = livePids();
   for (const pid of pids) killTree(pid);
   live.clear();
+  return pids.length;
+}
+
+/**
+ * Where each Git-bash shell parmanu starts writes its own msys PID ($$). A child the model backgrounds with `&`
+ * (`python -m http.server 8080 &`) is re-parented to PID 1 when the shell exits, so no tree walk finds it, but it
+ * keeps the shell's process group. Those groups are how the strays are found at exit. Windows only: on POSIX a
+ * backgrounded child joins parmanu's own group.
+ */
+export const GROUP_FILE = join(tmpdir(), `anu-pg-${process.pid}`);
+
+/** The msys process groups of the shells this process started. */
+export function strayGroups(): number[] {
+  if (!existsSync(GROUP_FILE)) return [];
+  const ids = readFileSync(GROUP_FILE, 'utf8').split(/\s+/).filter(Boolean).map(Number).filter((n) => n > 0);
+  return [...new Set(ids)];
+}
+
+/** Kills every process still alive in a group of a shell this process started; returns how many. By PID only. */
+export function killStrays(): number {
+  if (process.platform !== 'win32') return 0;
+  const groups = strayGroups();
+  rmSync(GROUP_FILE, { force: true });
+  if (!groups.length) return 0;
+  const ps = spawnSync('bash', ['-c', 'ps'], { encoding: 'utf8' });
+  const pids = parseMsysPs(ps.stdout ?? '').filter((r) => groups.includes(r.pgid)).map((r) => r.winpid);
+  if (pids.length) spawnSync('taskkill', ['/T', '/F', ...pids.flatMap((p) => ['/PID', String(p)])], { stdio: 'ignore' });
   return pids.length;
 }

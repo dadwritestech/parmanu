@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { killStrays } from './tools/procs';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -662,6 +663,8 @@ export async function runTask(o: TaskOpts, io: CliIO): Promise<number> {
 }
 
 if (import.meta.main) {
+  // A server the model started with `&` must not outlive the run: one squatted on port 8080 and broke later runs.
+  process.on('exit', () => killStrays());
   const code = await main(Bun.argv.slice(2), {
     out: (s) => console.log(s),
     err: (s) => console.error(s),
