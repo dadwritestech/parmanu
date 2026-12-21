@@ -29,11 +29,13 @@ export function systemPrompt(rules: string, opts: { lookup?: boolean; long?: boo
 }
 
 export function taskMessage(task: string, overview: string, window: number): string {
-  return `# Task\n${task}\n\n# Repository\n${overview}\n\n(Your context window is about ${Math.round(window / 1000)}k tokens; when it fills up, the history is replaced by your own handover note, so keep important facts in your replies.)`;
+  return `# Task\n${task}\n\n# Repository\n${overview}\n\n(Your context window is about ${Math.round(window / 1000)}k tokens; when it fills up, old messages are cut and you may need to read files again; keep your plan current with the plan tool and save key facts with note.)`;
 }
 
 export const COMPACT_REQUEST = `Your context is nearly full. The conversation so far will be replaced by a handover note that you write now, so the next part of the work can continue from it alone. Do not call any tools. Write the note with exactly these headings, and be concrete: exact file paths, function names, line numbers, commands and error messages.
 
+## Requirements checklist
+(Every requirement from the user's task, each marked [x] done and verified or [ ] not yet. Leave none out.)
 ## Task status
 (What is done, what is not, in two to four sentences.)
 ## What I learned

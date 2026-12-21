@@ -132,6 +132,59 @@ export class Session {
   }
 }
 
+export interface PruneLimits {
+  /** A string argument of an old tool call longer than this (a whole file in write, a heredoc in bash) is elided. */
+  argChars: number;
+  /** Old assistant prose longer than this is cut to its start. */
+  proseChars: number;
+  /** Old tool results longer than this are cut to their start and end. */
+  toolChars: number;
+}
+
+export const PRUNE_LIMITS: PruneLimits = { argChars: 1_200, proseChars: 600, toolChars: 1_500 };
+
+const cutHead = (s: string, keep: number, what: string) => `${s.slice(0, keep)}\n[... ${s.length - keep} characters of ${what} cut by the harness ...]`;
+
+/**
+ * Thins the history without losing its shape: everything before the last `keepTurns` assistant turns loses its
+ * long prose, the bodies of big tool arguments (the file on disk is the current version, so the old copy
+ * only costs tokens) and the middle of long tool results. The system prompt and the user's ask are never touched.
+ * A 9B writing a web page re-sends the whole file every few turns; without this the window refills in three turns.
+ */
+export function pruneHistory(messages: Message[], keepTurns = 3, lim: PruneLimits = PRUNE_LIMITS): Message[] {
+  const asst = messages.flatMap((m, i) => (m.role === 'assistant' ? [i] : []));
+  const from = keepTurns > 0 && asst.length >= keepTurns ? asst[asst.length - keepTurns]! : keepTurns > 0 ? 0 : messages.length;
+  const firstUser = messages.findIndex((m) => m.role === 'user');
+  return messages.map((m, i) => {
+    if (i >= from || m.role === 'system' || i === firstUser) return m;
+    if (m.role === 'tool') {
+      if (m.content.length <= lim.toolChars) return m;
+      const head = m.content.slice(0, Math.floor(lim.toolChars * 0.4));
+      const tail = m.content.slice(-Math.floor(lim.toolChars * 0.5));
+      return { ...m, content: `${head}\n[... ${m.content.length - head.length - tail.length} characters cut ...]\n${tail}` };
+    }
+    if (m.role !== 'assistant') return m;
+    let out: Message = m;
+    if (m.content.length > lim.proseChars) out = { ...out, content: cutHead(m.content, Math.floor(lim.proseChars * 0.8), 'earlier reasoning') };
+    if (m.toolCalls?.some((c) => Object.values(c.args).some((v) => typeof v === 'string' && v.length > lim.argChars))) {
+      out = {
+        ...out,
+        toolCalls: m.toolCalls.map((c) => ({
+          ...c,
+          args: Object.fromEntries(
+            Object.entries(c.args).map(([k, v]) =>
+              typeof v === 'string' && v.length > lim.argChars
+                ? [k, `${v.slice(0, 300)}\n[... ${v.length - 300} characters elided by the harness; the file on disk is the current version, read it again if you need it ...]`]
+                : [k, v],
+            ),
+          ),
+        })),
+      };
+    }
+    return out;
+  });
+}
+
 /** Cuts long old tool results down to their start and end, so a compaction request itself always fits. */
 export function shrinkToolResults(messages: Message[], maxChars: number, keepLast = 2): Message[] {
   const toolIdx = messages.flatMap((m, i) => (m.role === 'tool' ? [i] : []));

@@ -9,7 +9,7 @@ import { keywordsOf, loadRules, selectRuleSections } from '../context/files';
 import type { ToolHooks } from '../ext/types';
 import type { RunResult, RunStatus } from '../foreman/shared';
 import { changedFiles, fileAtRef, git, isRepo, revertFiles, snapshotBaseline } from '../git/git';
-import { InfraError } from '../llm/client';
+import { ContextOverflowError, InfraError } from '../llm/client';
 import { Interrupted } from '../llm/abortable';
 import type { Ledger } from '../ledger/ledger';
 import type { Profile } from '../llm/profiles';
@@ -19,7 +19,7 @@ import type { LibIndex } from '../libindex/index';
 import { bashTool } from '../tools/bash';
 import { lookupTool } from '../tools/lookup';
 import { editTool, globTool, grepTool, readTool, writeTool } from '../tools/fs';
-import { noteTool } from '../tools/meta';
+import { noteTool, planTool, renderPlan } from '../tools/meta';
 import { pipefail, runShell } from '../tools/shell';
 import type { Tool, ToolContext } from '../tools/types';
 import { atCheckpoint, type Checkpoint, restoreCheckpoint, takeCheckpoint } from './checkpoint';
@@ -29,7 +29,7 @@ import { AFTER_GREEN, COMPACT_REQUEST, DONE_NUDGE, systemPrompt, taskMessage } f
 import { assertGap, gapNote, scriptOf } from './checkgap';
 import { siblingNote, siblingSites } from './siblings';
 import { type Race, startRace } from './race';
-import { estimate, lastTurn, Session, type SessionRecord, shrinkToolResults } from './session';
+import { estimate, lastTurn, pruneHistory, Session, type SessionRecord, shrinkToolResults } from './session';
 import { Loops, Repeats, stallNote } from './guards';
 import { outputHeader } from './shape';
 import { CallSiteTracker, callSiteFromEnv } from './callsite';
@@ -116,7 +116,7 @@ export interface AgentDeps {
   only?: string[];
 }
 
-const TOOLS: Tool[] = [readTool, editTool, writeTool, globTool, grepTool, bashTool, noteTool];
+const TOOLS: Tool[] = [readTool, editTool, writeTool, globTool, grepTool, bashTool, noteTool, planTool];
 const SCHEMAS = [...TOOLS.map((t) => t.schema), SET_CHECK, BASELINE, FINISH];
 const LIB_SCHEMAS = [...SCHEMAS.slice(0, TOOLS.length), lookupTool.schema, ...SCHEMAS.slice(TOOLS.length)];
 /** lookup is offered only when the run has a library index. */
@@ -149,6 +149,8 @@ interface State {
   deps: AgentDeps;
   session: Session;
   budget: Budget;
+  /** Context-overflow rejections since the last reply that got through. */
+  overflows: number;
   ctx: ToolContext;
   task: string;
   /** Every request in this session, joined: what the tamper guard reads for "do not modify X" and "update the tests". */
@@ -309,6 +311,7 @@ function newState(deps: AgentDeps, session: Session, task: string, base: string)
     deps,
     session,
     budget: budgetFor(deps.window, deps.profile.maxOutputCeiling),
+    overflows: 0,
     ctx: makeCtx(deps, asker),
     task,
     guardText: task,
@@ -832,14 +835,19 @@ async function runTool(a: State, call: ToolCall): Promise<{ out: string; ok: boo
   return hooks ? hooks.after(call.name, args, res) : res;
 }
 
+const REREAD =
+  'Your earlier messages were removed to free space. Do not rely on memory of file contents: before editing a file, read the part you need again.';
+
 function harnessFacts(a: State): string {
   const changed = changedFiles(a.deps.root, a.base);
   const stat = git(a.deps.root, ['diff', '--stat', a.base]).out.trim();
   const notes = a.deps.ledger.ofType('note').map((r) => `- ${String(r.text)}`);
+  const plan = a.deps.ledger.ofType('plan').at(-1)?.items as Array<{ step: string; done: boolean }> | undefined;
   const check = a.check
     ? `\`${a.check}\`; latest result: ${a.lastCheck ? `exit ${a.lastCheck.code}` : 'not run'}`
     : 'none registered yet';
   return [
+    plan?.length ? `## Your plan (latest version; keep it current with the plan tool)\n${renderPlan(plan)}\n` : '',
     '## Facts recorded by the harness (authoritative)',
     `- Files changed: ${changed.length ? changed.join(', ') : 'none'}`,
     stat ? `- Diff stat:\n${stat}` : '',
@@ -871,7 +879,8 @@ async function compact(a: State, reason: 'soft' | 'hard' | 'resume' | 'manual', 
 The user asks the note to focus on: ${focus}` : COMPACT_REQUEST }], tools: schemasFor(deps), maxTokens: 3000, think: false });
     note = r.content.trim();
   } catch (e) {
-    if (e instanceof InfraError) throw e;
+    // A handover request that itself overflows is not a dead server: fall back to the harness facts.
+    if (e instanceof InfraError && !(e instanceof ContextOverflowError)) throw e;
   }
   if (!note) note = '(No handover note was written; rely on the facts below and re-read the files you need.)';
   const keep = lastTurn(session.messages);
@@ -880,7 +889,7 @@ The user asks the note to focus on: ${focus}` : COMPACT_REQUEST }], tools: schem
     session.messages[0],
     {
       role: 'user',
-      content: `${taskMessage(a.task, repoOverview(deps.root, 800), budget.window)}\n\n# Handover note from earlier in this run\n${note}\n\n${harnessFacts(a)}\n\nContinue the work from here.`,
+      content: `${taskMessage(a.task, repoOverview(deps.root, 800), budget.window)}\n\n# Handover note from earlier in this run\n${note}\n\n${harnessFacts(a)}\n\n${REREAD}\n\nContinue the work from here.`,
     },
   ];
   session.rebase(keepTokens < budget.window * 0.15 ? [...head, ...keep] : head, `compact-${reason}`, before);
@@ -1111,6 +1120,17 @@ async function maybeCompact(a: State, level: 'soft' | 'hard'): Promise<void> {
   const t = a.session.tokens();
   if (level === 'soft' && (t <= a.budget.soft || a.lastEditFailed)) return; // not mid-way through a failed edit
   if (level === 'hard' && t <= a.budget.hard) return;
+  // Cheap first: cut old prose, old file bodies in tool arguments and old tool output. The model can read a file
+  // again; no LLM call, and the task and recent turns stay word for word.
+  for (const keep of [3, 2, 1]) {
+    const pruned = pruneHistory(a.session.messages, keep);
+    const after = pruned.reduce((n, m) => n + estimate(m), 0);
+    if (after < a.budget.window * 0.5 && after < t) {
+      a.session.rebase(pruned, 'prune', t);
+      a.deps.ledger.append('compact', { reason: 'prune', before: t, after: a.session.tokens(), turn: a.turn, keep });
+      return;
+    }
+  }
   await compact(a, level);
 }
 
@@ -1198,7 +1218,7 @@ Fix the code so they pass, then call finish again.`,
 }
 
 async function loop(a: State): Promise<RunResult> {
-  const { deps, session, budget } = a;
+  const { deps, session } = a;
   // Looped passes keep turns short and fast, so 150 turns ran out before the clock (9B loop r2 go/forth: 455 s of 600).
   // The clock is the limit; 400 only stops a runaway.
   const maxTurns = deps.maxTurns ?? (a.looper ? 400 : 150);
@@ -1219,7 +1239,7 @@ async function loop(a: State): Promise<RunResult> {
     const chat = deps.llm.chat({
       messages: session.messages,
       tools: schemasFor(deps),
-      maxTokens: budget.reserve,
+      maxTokens: a.budget.reserve,
       thinkBudget: a.deep ? think.deep : think.routine,
       ...(adaptive ? { think: a.deep } : {}),
       ...(a.loops.temperature(deps.profile.temperature) !== undefined ? { temperature: a.loops.temperature(deps.profile.temperature) } : {}),
@@ -1234,8 +1254,18 @@ async function loop(a: State): Promise<RunResult> {
       // A reply that ran out the clock is the time limit, not a broken server: end normally, so the race can still win
       // and the last green state is restored.
       if (e instanceof InfraError && Date.now() >= a.deadline) return end(a, 'Stopped: out of time.', 'limit');
+      if (e instanceof ContextOverflowError && ++a.overflows <= 3) {
+        // The server's window is smaller than we thought, or the estimate ran low: size for the real window, compact
+        // and retry the turn.
+        if (e.nCtx && e.nCtx < a.budget.window) a.budget = budgetFor(e.nCtx, deps.profile.maxOutputCeiling);
+        deps.ledger.append('context_overflow', { turn: a.turn, nCtx: e.nCtx ?? null, promptTokens: e.promptTokens ?? null, n: a.overflows });
+        await compact(a, 'hard');
+        a.turn--;
+        continue;
+      }
       throw e;
     }
+    a.overflows = 0;
     if (!r) {
       stop.abort();
       chat.catch(() => {});
@@ -1320,7 +1350,7 @@ async function loop(a: State): Promise<RunResult> {
       if (!ok && (call.name === 'edit' || call.name === 'write')) a.lastEditFailed = true;
       if (!ok && (call.name === 'edit' || call.name === 'write')) a.deep = true;
       if (call.name === 'bash' && SHOWS_FAILURE.test(raw)) sawFailure = true;
-      outs.set(call.id, trimOutput(out, budget.toolOutput));
+      outs.set(call.id, trimOutput(out, a.budget.toolOutput));
       deps.ledger.append('tool_call', { turn: a.turn, name: call.name, args: clip(call.args), ok, output: out.slice(0, 1500) });
     }
 

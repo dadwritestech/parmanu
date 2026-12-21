@@ -18,7 +18,7 @@ test('the full prompt replaces the long guide, and every agent tool gets a long 
   const schemas = fullSchemas([{ name: 'edit', description: 'short', parameters: {} }, { name: 'other', description: 'keep', parameters: {} }]);
   expect(schemas[0].description).toBe(FULL_TOOL_DOCS.edit);
   expect(schemas[1].description).toBe('keep');
-  for (const n of ['read', 'write', 'edit', 'glob', 'grep', 'bash', 'note', 'lookup', 'set_check', 'baseline', 'finish']) expect(FULL_TOOL_DOCS[n].length).toBeGreaterThan(300);
+  for (const n of ['read', 'write', 'edit', 'glob', 'grep', 'bash', 'note', 'plan', 'lookup', 'set_check', 'baseline', 'finish']) expect(FULL_TOOL_DOCS[n].length).toBeGreaterThan(300);
   expect(promptModeFromEnv({ ANU_PROMPT: 'full' })).toBe('full');
   expect(promptModeFromEnv({ ANU_PROMPT: 'long' })).toBe('long');
   expect(promptModeFromEnv({})).toBe('short');

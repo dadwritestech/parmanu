@@ -157,7 +157,8 @@ JavaScript:
 - Tests may be skipped with xtest or test.skip in exercises; follow the task's command.
 
 ## Planning longer work
-- For a task with several parts, write a short numbered plan in your reply before starting: what to read, the design, the order of the parts. Update it in your reply as you go, marking what is done.
+- For a task with several parts, call the plan tool before starting: one item per requirement or part, in the order you will do them. Include every requirement from the task; leave none out.
+- After finishing a part, call plan again with the whole list and that item marked done. The plan is kept when old messages are removed; your replies are not.
 - Keep the plan to the task. Do not add steps for things nobody asked for.
 - When a step fails, say so in the plan and decide whether the plan itself must change.`;
 
@@ -233,6 +234,14 @@ Usage:
 - Never install packages or download anything.
 - Do not search the whole filesystem (for example find / or a recursive search from a drive root): it can take minutes. Search inside the repository.
 - Examples of good commands: go test ./... 2>&1 | tail -n 40; cargo test 2>&1 | tail -n 40; python -m pytest -q 2>&1 | tail -n 30; git diff --stat.`,
+
+  plan: `Writes or updates your plan as a checklist of steps.
+
+Usage:
+- Call it at the start of any task with more than one part: one item per requirement in the task, plus the steps to check them, in the order you will do them.
+- Send the whole list every time, with done: true on the steps that are finished and checked. Do not mark a step done before you have verified it.
+- When the conversation history is compacted, the latest plan is shown at the top of the handover, so it is how you keep track of what is left in a long run.
+- Keep steps short and concrete ("add the keyboard shortcuts for start and reset"), and keep the plan to what the task asks for.`,
 
   note: `Saves a short fact (up to 300 characters) that you want to keep for later in the run.
 

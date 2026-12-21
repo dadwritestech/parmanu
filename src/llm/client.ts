@@ -5,6 +5,30 @@ import type { ChatRequest, ChatResult, LLM, Message, ToolCall, ToolSchema } from
 
 export class InfraError extends Error {}
 
+/** The server refused the request because the prompt does not fit its context window. Recoverable: compact and retry. */
+export class ContextOverflowError extends InfraError {
+  constructor(message: string, readonly nCtx?: number, readonly promptTokens?: number) {
+    super(message);
+  }
+}
+
+/** Reads a 4xx body; returns the window size it names (if any) when the body is a context-overflow error, else undefined. */
+export function parseContextOverflow(body: string): { nCtx?: number; promptTokens?: number } | undefined {
+  if (!/exceed_context_size|context (size|length|window)|maximum context|too many tokens|prompt is too long/i.test(body)) return undefined;
+  const out: { nCtx?: number; promptTokens?: number } = {};
+  try {
+    const e = JSON.parse(body)?.error;
+    if (typeof e?.n_ctx === 'number') out.nCtx = e.n_ctx;
+    if (typeof e?.n_prompt_tokens === 'number') out.promptTokens = e.n_prompt_tokens;
+  } catch {}
+  if (out.nCtx === undefined) {
+    const m = /(?:context (?:length|size|window)|n_ctx)\D{0,24}?(\d{3,7})/i.exec(body);
+    if (m) out.nCtx = Number(m[1]);
+  }
+  return out;
+}
+
+
 export interface ClientOptions {
   baseUrl: string;
   apiKey?: string;
@@ -159,7 +183,13 @@ export class OpenAIClient implements LLM {
         });
         if (res.ok) return this.onDelta ? await readStream(res, this.onDelta) : await res.json();
         lastErr = `HTTP ${res.status}`;
-        if (res.status < 500 && res.status !== 408 && res.status !== 429) throw new InfraError(`LLM request rejected: ${lastErr}`);
+        if (res.status < 500 && res.status !== 408 && res.status !== 429) {
+          const text = await res.text().catch(() => '');
+          const over = parseContextOverflow(text);
+          const detail = text ? `: ${text.slice(0, 300)}` : '';
+          if (over) throw new ContextOverflowError(`LLM request rejected: ${lastErr}${detail}`, over.nCtx, over.promptTokens);
+          throw new InfraError(`LLM request rejected: ${lastErr}${detail}`);
+        }
       } catch (e) {
         if (e instanceof InfraError) throw e;
         lastErr = (e as Error).name || 'network error';
