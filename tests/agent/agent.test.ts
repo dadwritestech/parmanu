@@ -26,6 +26,8 @@ class Model implements LLM {
   compactions = 0;
   loopNotes = 0;
   designCalls = 0;
+  /** Thrown by the loop-note or design side call instead of answering (a timeout or a 5xx on that call alone). */
+  sideThrow: Error | null = null;
   designReply = 'REJECTED: add subtracts its arguments\nA: add returns the sum a + b of its two arguments\nB: add folds over an argument list';
   constructor(private script: Reply[]) {}
   async chat(req: ChatRequest): Promise<ChatResult> {
@@ -40,11 +42,13 @@ class Model implements LLM {
     if (last?.role === 'user' && last.content.startsWith('This pass is over')) {
       this.loopNotes++;
       expect(req.think).toBe(false);
+      if (this.sideThrow) throw this.sideThrow;
       return { ...base, content: LOOP_NOTE };
     }
     if (req.messages[0]?.content === DESIGN_SYSTEM) {
       this.designCalls++;
       expect(req.think).toBe(true);
+      if (this.sideThrow) throw this.sideThrow;
       return { ...base, content: this.designReply };
     }
     const r = this.script.shift();
@@ -493,6 +497,42 @@ export function mul(a, b) {
     expect(next.messages.at(-1)!.content).toContain('Keep the design');
     expect(next.messages.some((x) => x.content.includes('# New design'))).toBe(false);
     expect(next.messages.length).toBeGreaterThan(2);
+  });
+
+  test('a design call that times out or gets a 5xx is skipped, not fatal: the run goes on and can still finish', async () => {
+    for (const err of [new InfraError('LLM request failed after 1 attempts: TimeoutError'), new InfraError('LLM request failed after 2 attempts: HTTP 500')]) {
+      const s = setup();
+      const m = new Model([
+        calls(['set_check', { cmd: CHECK }]),
+        calls(['edit', { path: 'math.js', old: 'return a - b;', new: 'return a - b - 1;' }]),
+        calls(['edit', { path: 'math.js', old: 'return a - b - 1;', new: 'return a - b - 2;' }]),
+        calls(['edit', { path: 'math.js', old: 'return a - b - 2;', new: 'return a + b;' }]),
+        calls(FINISH),
+      ]);
+      m.sideThrow = err;
+      const res = await runAgent({ ...s.deps(m), wallMs: 600_000, loop: null, restart: null, design: { stallChecks: 1, max: 1, floorTurns: 0 } }, 'Fix add in math.js');
+      expect(m.designCalls).toBe(1);
+      expect(res).toMatchObject({ status: 'done', verified: true });
+      expect(s.ledger.ofType('design_switch')).toEqual([expect.objectContaining({ ok: false, error: err.message })]);
+    }
+  });
+
+  test('a loop note that times out falls back to the harness note; the run goes on', async () => {
+    const s = setup();
+    const file = (add: string, mul: string) => `export function add(a, b) {\n  return ${add};\n}\n\nexport function mul(a, b) {\n  return ${mul};\n}\n`;
+    const m = new Model([
+      calls(['set_check', { cmd: CHECK }]),
+      calls(['write', { path: 'math.js', content: file('a + b', 'a + b + 0') }]),
+      calls(['write', { path: 'math.js', content: file('a * b + 1', 'a + b + 2') }]),
+      calls(['edit', { path: 'math.js', old: 'return a + b + 2;', new: 'return a * b;' }]),
+      calls(['edit', { path: 'math.js', old: 'return a * b + 1;', new: 'return a + b;' }]),
+      calls(FINISH),
+    ]);
+    m.sideThrow = new InfraError('LLM request failed after 1 attempts: TimeoutError');
+    const res = await runAgent({ ...s.deps(m), wallMs: 600_000, loop: { checks: 2, tokens: 1e9 } }, 'Fix add in math.js');
+    expect(m.loopNotes).toBeGreaterThanOrEqual(1);
+    expect(res).toMatchObject({ status: 'done', verified: true });
+    expect(m.sawText('No note was written at the end of pass')).toBe(true);
   });
 
   test('design switch: an unusable design reply changes nothing; off by default', async () => {

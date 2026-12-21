@@ -916,8 +916,10 @@ async function loopPass(a: State): Promise<void> {
     });
     note = r.toolCalls.length ? '' : r.content.trim();
   } catch (e) {
-    // Out of time is not a broken server: the next turn ends the run normally.
-    if (e instanceof InfraError && Date.now() < a.deadline) throw e;
+    // The note is optional: a timeout or a 5xx on this one call falls back to the harness note below. A server that is
+    // really gone fails the next turn, which ends the run there (27B todo: a timed-out side call ended a run with 9 min left).
+    if (!(e instanceof InfraError)) throw e;
+    deps.ledger.append('side_call_failed', { call: 'loop_note', turn: a.turn, error: e.message });
   }
   if (!note) {
     const failing = a.lastCheck ? tail(a.lastCheck.output, 600) : '';
@@ -1049,6 +1051,7 @@ async function designPass(a: State): Promise<boolean> {
   const files = mine.map((f) => ({ path: f, content: readIn(root)(f) }));
   const checkTail = a.lastCheck ? tail(a.lastCheck.output, DESIGN.checkChars) : '';
   let designs: ReturnType<typeof parseDesigns> = null;
+  let callError = '';
   try {
     const r = await deps.llm.chat({
       messages: [
@@ -1071,10 +1074,12 @@ async function designPass(a: State): Promise<boolean> {
     });
     designs = parseDesigns(r.content);
   } catch (e) {
-    if (e instanceof InfraError && Date.now() < a.deadline) throw e;
+    // Optional, like the loop note: a failed design call is a switch that did not happen, not a dead run.
+    if (!(e instanceof InfraError)) throw e;
+    callError = e.message;
   }
   if (!designs) {
-    deps.ledger.append('design_switch', { n: d.count, turn: a.turn, ok: false });
+    deps.ledger.append('design_switch', { n: d.count, turn: a.turn, ok: false, ...(callError ? { error: callError } : {}) });
     return false;
   }
   if (designs.bug) {
