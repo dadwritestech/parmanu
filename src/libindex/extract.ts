@@ -271,7 +271,8 @@ export function parseGoDoc(out: string, pkg: string): Sym[] {
 
 // ---------------------------------------------------------------- Python
 
-const PY = 'py=$(command -v python3 || command -v python)';
+// Never the WindowsApps alias: running it opens the Microsoft Store.
+const PY = 'py=; for c in python3 python; do p=$(command -v $c) || continue; case "$p" in *WindowsApps*) continue;; esac; py=$p; break; done';
 
 export const python: Extractor = {
   lang: 'python',

@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GROUP_FILE, killTree, trackPid, untrackPid } from './procs';
+import { withPython3 } from './python';
 
 export interface ShellResult {
   code: number;
@@ -67,7 +68,7 @@ export async function runShell(
     ? { ...cleanEnv(), ANU_EXEC: '', GIT_CONFIG_PARAMETERS: "'core.autocrlf=false' 'core.safecrlf=false' 'core.quotepath=off'" }
     : opts.exec !== undefined
       ? { ...cleanEnv(), ANU_EXEC: opts.exec }
-      : cleanEnv();
+      : withPython3(cleanEnv());
   // Git bash records its msys PID so a child it leaves running can be found and killed when parmanu exits.
   const marked = process.platform === 'win32' && !execPrefix(env).length && !env.ANU_SHELL;
   if (marked) env.ANU_PGFILE = GROUP_FILE;
