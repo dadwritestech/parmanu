@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type AgentDeps, DEFAULT_THINK, resumeAgent, runAgent, thinkFromEnv, adaptiveThinkFromEnv, isTransient } from '../../src/agent/agent';
+import { type AgentDeps, DEFAULT_THINK, resumeAgent, runAgent, thinkFromEnv, adaptiveThinkFromEnv, isTransient, specAuditFromEnv } from '../../src/agent/agent';
 import { HeadlessAsker } from '../../src/ask/asker';
 import { Ledger } from '../../src/ledger/ledger';
 import { InfraError } from '../../src/llm/client';
@@ -631,6 +631,57 @@ export function mul(a, b) {
     const res = await runAgent(s.deps(m), 'Fix add in math.js');
     expect(res).toMatchObject({ status: 'done', verified: true });
     expect(res.summary).toContain('add() now adds');
+  });
+
+  const EXTRA = "import { test } from 'node:test';\nimport assert from 'node:assert';\nimport { add } from './math.js';\ntest('add sums negatives', () => assert.strictEqual(add(-2, -3), -5));\n";
+  const EXTRA_CHECK = 'node --test test-math.js test-extra.js';
+
+  test('spec audit: the first green finish is sent back once to turn each requirement into an outcome test', async () => {
+    const s = setup();
+    const m = new Model([
+      calls(['set_check', { cmd: CHECK }]),
+      calls(FIX),
+      calls(FINISH),
+      calls(['write', { path: 'test-extra.js', content: EXTRA }], ['set_check', { cmd: EXTRA_CHECK }]),
+      calls(FINISH),
+    ]);
+    const res = await runAgent({ ...s.deps(m), specAudit: true }, 'Fix add in math.js');
+    expect(m.sawText('SPEC AUDIT')).toBe(true);
+    expect(s.ledger.ofType('spec_audit')).toHaveLength(1);
+    expect(s.ledger.ofType('spec_audit_done')[0]).toMatchObject({ changed: ['test-extra.js'] });
+    expect(res).toMatchObject({ status: 'done', verified: true });
+  });
+
+  test('spec audit: asked once only; a second finish with nothing new is accepted', async () => {
+    const s = setup();
+    const m = new Model([calls(['set_check', { cmd: CHECK }]), calls(FIX), calls(FINISH), calls(FINISH)]);
+    const res = await runAgent({ ...s.deps(m), specAudit: true }, 'Fix add in math.js');
+    expect(s.ledger.ofType('spec_audit')).toHaveLength(1);
+    expect(s.ledger.ofType('spec_audit_done')[0]).toMatchObject({ changed: [] });
+    expect(res).toMatchObject({ status: 'done', verified: true });
+  });
+
+  test('spec audit: a plain answer after the check passes is audited too', async () => {
+    const s = setup();
+    const m = new Model([calls(['set_check', { cmd: CHECK }]), calls(FIX), { content: 'Done.' }, calls(FINISH)]);
+    const res = await runAgent({ ...s.deps(m), specAudit: true }, 'Fix add in math.js');
+    expect(m.sawText('SPEC AUDIT')).toBe(true);
+    expect(s.ledger.ofType('spec_audit')).toHaveLength(1);
+    expect(res).toMatchObject({ status: 'done', verified: true });
+  });
+
+  test('spec audit: a finish with no check at all is asked for tests first', async () => {
+    const s = setup();
+    const m = new Model([calls(FIX), calls(FINISH), calls(['set_check', { cmd: CHECK }]), calls(FINISH)]);
+    const res = await runAgent({ ...s.deps(m), specAudit: true }, 'Fix add in math.js');
+    expect(m.sawText('SPEC AUDIT')).toBe(true);
+    expect(res).toMatchObject({ status: 'done', verified: true });
+  });
+
+  test('spec audit: off unless asked; ANU_SPEC_AUDIT=0 turns the default off', () => {
+    expect(specAuditFromEnv({})).toBe(true);
+    expect(specAuditFromEnv({ ANU_SPEC_AUDIT: '0' })).toBe(false);
+    expect(specAuditFromEnv({ ANU_SPEC_AUDIT: '1' })).toBe(true);
   });
 
   test('a small window compacts into a handover note plus harness facts, and the run still finishes', async () => {

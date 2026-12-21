@@ -98,6 +98,11 @@ export interface AgentDeps {
   promptMode?: PromptMode;
   /** Chat: a plain answer with no file edited this turn is the reply to the user, and ends the turn. */
   chat?: boolean;
+  /**
+   * The spec audit: the first time the run would end done, send the model back once to turn each requirement of the
+   * task into a test of the end state, and pass it. Undefined is off; the runtime sets it from ANU_SPEC_AUDIT (on).
+   */
+  specAudit?: boolean;
   /** Sees every record written to the session file (the chat transcript). Read-only. */
   observe?: (r: SessionRecord) => void;
   /** Chat: more tools (docs, skill) offered after the built-in ones. Undefined in runs and evals. */
@@ -174,6 +179,8 @@ interface State {
   finishRejected: boolean;
   ratchet: RatchetEntry[];
   ratchetWarned: boolean;
+  /** The spec audit: null before it is sent, then the hash of each changed file at that point, then 'done'. */
+  audit: Record<string, string> | 'done' | null;
   deep: boolean;
   lastEditFailed: boolean;
   noCall: number;
@@ -231,6 +238,7 @@ const persisted = (a: State) => ({
   finishRejected: a.finishRejected,
   ratchet: a.ratchet,
   ratchetWarned: a.ratchetWarned,
+  audit: a.audit,
   checkTurn: a.checkTurn,
   fixTurn: a.fixTurn,
   sent: a.sent,
@@ -336,6 +344,7 @@ function newState(deps: AgentDeps, session: Session, task: string, base: string)
     finishRejected: false,
     ratchet: [],
     ratchetWarned: false,
+    audit: null,
     deep: true,
     lastEditFailed: false,
     noCall: 0,
@@ -433,6 +442,7 @@ function restoreState(a: State, st: Persisted): void {
   a.finishRejected = st.finishRejected ?? false;
   a.ratchet = st.ratchet ?? [];
   a.ratchetWarned = st.ratchetWarned ?? false;
+  a.audit = st.audit ?? null;
   a.checkTurn = st.checkTurn ?? null;
   a.fixTurn = st.fixTurn ?? null;
   a.sent = st.sent ?? [];
@@ -475,6 +485,7 @@ export async function continueAgent(deps: AgentDeps, message: string, images?: I
   a.idle = 0;
   a.nudged = false;
   a.finishRejected = false;
+  a.audit = null;
   deps.ledger.append('user_message', { text: message });
   deps.ledger.append('run_start', { task: message, model: deps.profile.model, base, window: deps.window, mode: 'continue' });
   session.push({ role: 'user', content: message, ...(images?.length ? { images } : {}) });
@@ -504,6 +515,45 @@ export function outCap(a: Pick<State, 'budget' | 'outRaised' | 'session' | 'deps
   if (!a.outRaised) return reserve;
   const free = window - a.session.tokens() - Math.floor(window * 0.1) - 512;
   return Math.max(reserve, Math.min(a.deps.profile.maxOutputCeiling, free));
+}
+
+/** ANU_SPEC_AUDIT=0 turns the spec audit off, e.g. for a larger model that hands over a task it has already specified. */
+export function specAuditFromEnv(env: Record<string, string | undefined>): boolean {
+  return env.ANU_SPEC_AUDIT !== '0';
+}
+
+export const SPEC_AUDIT = (checked: boolean) => `SPEC AUDIT before finishing. ${checked ? 'Your check passes, but it only proves what it tests.' : 'You have no check yet, so nothing proves the work.'}
+1. List every requirement in the task (and in any spec file it names, such as TASK.md), numbered, one line each.
+2. For each, name the test that proves the END STATE, not just that something ran: "after sorting finishes the values are in ascending order", "Stop then Start resumes from the paused time, not from zero", "a deleted item is still gone after a reload".
+3. Write the missing tests${checked ? ' into your check' : ' and register them with set_check'}, run the check, and fix the code until it passes.
+Then call finish. If every requirement already has such a test, list each with its test and call finish.`;
+
+function hashChanged(a: State): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [f, t] of snapshotChanged(a)) out[f] = t === null ? '' : String(Bun.hash(t));
+  return out;
+}
+
+/**
+ * The spec audit gate, at each point where the run would end done. The first time, returns the audit message and the
+ * run goes on; after that, logs which files the audit changed and returns null. Off in chat and unless asked.
+ */
+function specAuditBlocks(a: State): string | null {
+  if (!a.deps.specAudit || a.deps.chat) return null;
+  if (a.audit === 'done') return null;
+  if (a.audit) {
+    const was = a.audit;
+    const now = hashChanged(a);
+    const changed = Object.keys(now).filter((f) => now[f] !== was[f]).sort();
+    a.deps.ledger.append('spec_audit_done', { turn: a.turn, changed });
+    a.audit = 'done';
+    return null;
+  }
+  a.audit = hashChanged(a);
+  a.idle = 0;
+  a.deep = true;
+  a.deps.ledger.append('spec_audit', { turn: a.turn, checked: Boolean(a.check) });
+  return SPEC_AUDIT(Boolean(a.check));
 }
 
 export const OUTPUT_CUT = (cap: number, next: number) =>
@@ -1229,7 +1279,11 @@ Fix the code so they pass, then call finish again.`,
       };
     }
   }
-  if (!a.check || a.finishRejected) return { done: true, out: summary };
+  if (a.finishRejected) return { done: true, out: summary };
+  if (!a.check) {
+    const audit = specAuditBlocks(a);
+    return audit ? { done: false, out: audit } : { done: true, out: summary };
+  }
   const run = a.lastCheck && a.lastCheck.diff === diffNow(a) ? a.lastCheck : await runCheck(a);
   if (run.code === 0) {
     if (!a.ratchetWarned && a.ratchet.length) {
@@ -1247,6 +1301,8 @@ Fix the code so they pass, then call finish again.`,
         };
       }
     }
+    const audit = specAuditBlocks(a);
+    if (audit) return { done: false, out: audit };
     return { done: true, out: summary };
   }
   a.finishRejected = true;
@@ -1350,7 +1406,7 @@ async function loop(a: State): Promise<RunResult> {
       }
       // A plain answer once the check passes is the model saying it is done.
       if (a.green && a.lastCheck?.code === 0 && a.lastCheck.diff === diffNow(a)) {
-        const blocked = await projectBlocksEnd(a);
+        const blocked = (await projectBlocksEnd(a)) ?? specAuditBlocks(a);
         if (!blocked) {
           if (deps.chat && !r.content.trim() && a.noCall < 2) {
             session.push({ role: 'user', content: CHAT_SAY_IT });
@@ -1455,7 +1511,7 @@ async function loop(a: State): Promise<RunResult> {
       if (diffAfter !== diffBefore || diffAfter !== a.lastCheck.diff || sawFailure) a.idle = 0;
       else if (!triedSource) a.idle++;
       if (a.idle >= doneAfter + 2) {
-        const blocked = await projectBlocksEnd(a);
+        const blocked = (await projectBlocksEnd(a)) ?? specAuditBlocks(a);
         if (!blocked) return end(a, 'Ended by the harness: the check passed and the work had stopped changing.', 'idle');
         session.push({ role: 'user', content: blocked });
       } else if (a.idle >= doneAfter && !a.nudged) {

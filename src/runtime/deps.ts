@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { type AgentDeps, adaptiveThinkFromEnv, promptModeFromEnv, thinkFromEnv } from '../agent/agent';
+import { type AgentDeps, adaptiveThinkFromEnv, promptModeFromEnv, specAuditFromEnv, thinkFromEnv } from '../agent/agent';
 import { callSiteFromEnv } from '../agent/callsite';
 import { designFromEnv } from '../agent/design';
 import { hangFromEnv } from '../agent/hang';
@@ -57,6 +57,8 @@ export async function buildAgentDeps(s: AgentSetup): Promise<{ deps: AgentDeps; 
     ...base,
     ...(lib ? { lib } : {}),
     think: thinkFromEnv(env),
+    // The spec audit is on for every real run; ANU_SPEC_AUDIT=0 (e.g. a larger model handing over a specified task) turns it off.
+    specAudit: specAuditFromEnv(env),
     window: win.tokens,
     sessionPath: join(base.root, '.anu', 'runs', s.runId, 'session.jsonl'),
     ...(projectVerify ? { projectVerify } : {}),

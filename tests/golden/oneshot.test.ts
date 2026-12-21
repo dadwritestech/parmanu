@@ -21,6 +21,8 @@ export const ENV_45: Record<string, string> = {
   ANU_CALLSITE: '1',
   ANU_HANG: '1',
   ANU_WHY: '1',
+  // The spec audit (0.4.15) adds a turn after a339c66; the guard keeps the 45/45 requests byte for byte.
+  ANU_SPEC_AUDIT: '0',
 };
 /** Every variable that changes the harness; the test clears them so the developer's shell cannot leak in. */
 export const HARNESS_VARS = [
@@ -132,7 +134,8 @@ describe('golden: the 45/45 one-shot path', () => {
     const root = makeRepo(fixtureFiles('js-add'));
     const home = mkdtempSync(join(tmpdir(), 'parmanu-home-'));
     const model = new GoldenModel();
-    const env = { ANU_CTX: '32768', ANU_LIBINDEX: '0', ANU_HOME: home };
+    // The defaults are the 45/45 switches plus the spec audit, which tests/agent covers; off here to compare requests.
+    const env = { ANU_CTX: '32768', ANU_LIBINDEX: '0', ANU_HOME: home, ANU_SPEC_AUDIT: '0' };
     const code = await main(['-p', '--model', 'fake-model', '--no-global', TASK], goldenIO(root, model, env));
     expect(code).toBe(0);
     compareToFixture(normalize(model, root));
