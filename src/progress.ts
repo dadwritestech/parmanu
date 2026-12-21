@@ -21,7 +21,14 @@ export function formatProgress(r: LedgerRecord): string | null {
       return `  → assumed: ${r.text}`;
     case 'plan':
     case 'replan':
-      return (r.items as Array<{ id: number; text: string }>).map((i) => `  ${i.id}. ${i.text}`).join('\n');
+      // Foreman plans are {id, text}; the agent's plan tool writes {step, done}.
+      return (r.items as Array<{ id?: number; text?: string; step?: string; done?: boolean }>)
+        .map((i) => (i.step !== undefined ? `  ${i.done ? '✓' : '·'} ${i.step}` : `  ${i.id}. ${i.text}`))
+        .join('\n');
+    case 'output_cut':
+      return `  ✂ reply cut off at ${r.cap} tokens; limit now ${r.next}`;
+    case 'transient_retry':
+      return `  ⟳ server error (${r.error}); retry ${r.n} in ${Math.round(Number(r.waitMs) / 1000)}s`;
     case 'step_done':
       return `  ✓ step ${r.id}`;
     case 'infra_error':
