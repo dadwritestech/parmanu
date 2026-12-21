@@ -46,6 +46,7 @@ anu config            # the settings in effect, and the files they came from
 | `ANU_THINK` | thinking budgets `deep,routine`, default `4096,384` |
 | `ANU_EXEC` | prefix for shell commands, e.g. `docker exec -w /testbed box` |
 | `ANU_SHELL` | the shell commands run in; on Windows parmanu needs Git Bash on PATH, or this pointing at a bash |
+| `ANU_PGFILE` | set by parmanu, not by you: on Windows each Git Bash shell writes its process group there, so a server a command left running with `&` is killed when parmanu exits. When `python3` is missing or only the Microsoft Store alias, shells also get a `python3` that runs the real `python` |
 | `ANU_SCOPED_MODELS` | the models Ctrl+P cycles, comma-separated (`/scoped-models` in the chat sets it) |
 
 ## The agent's switches
