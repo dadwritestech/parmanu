@@ -10,7 +10,7 @@ cd my-project
 parmanu
 ```
 
-Type a message and press Enter. parmanu works on it as one turn: it reads files, edits them, runs your checks, and
+Type a message and press Enter. parmanu works on it as one turn: it reads files, edits them, checks its work, and
 streams its answer. When the turn ends, type a follow-up. The follow-up goes into the same conversation, so parmanu
 remembers what it already did.
 

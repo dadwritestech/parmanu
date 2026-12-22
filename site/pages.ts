@@ -133,7 +133,7 @@ export function home(o: { root: string; ledger: string; replay?: string; docs: D
 
 <section class="leaf hero">
   <h1>A coding agent for small local models.</h1>
-  <p class="pitch">parmanu gets a 9B model to finish real coding tasks. It plans, runs your checks after every edit, and asks instead of guessing, on any OpenAI-compatible server such as llama.cpp, LlamaForge or vLLM.</p>
+  <p class="pitch">parmanu gets a 9B model to finish real coding tasks. It plans, checks its work after every edit, and asks instead of guessing, on any OpenAI-compatible server such as llama.cpp, LlamaForge or vLLM.</p>
   <div class="cta"><a class="btn primary" href="#install">Install parmanu</a><a class="btn secondary" href="${r}docs/quickstart/">Read the quickstart</a></div>
   <p class="colophon print">On one 16&nbsp;GB card, parmanu and Qwen3.5&nbsp;9B solve <b data-n="41">41 of 45</b> polyglot exercises, where aider solves 8 with the same model, and <b data-n="150">150 of 180</b> it was never tuned on. With the 27B it solves <b data-n="45">45 of 45</b>, the same as Claude Haiku&nbsp;5.5. <a href="${r}benchmarks/polyglot/">Read the benchmark report</a></p>
 </section>
@@ -160,7 +160,7 @@ ${o.replay ? `<section class="leaf night">
   <p class="sub">A 9B model writes plausible code and then says it is done. parmanu gives it less room to guess.</p>
   <div class="steps">
     <div><h3>It plans first</h3><p>The model writes down the goal and how to tell it is met before it edits anything, then splits the work into steps.</p></div>
-    <div><h3>It runs your checks</h3><p>After each step parmanu runs the tests itself and checks the edit. The model's word that it worked is never enough.</p></div>
+    <div><h3>It checks its own work</h3><p>You don't need tests already written. The model sets a check for the task, from your project's tests or one it writes itself, and parmanu runs it after every edit.</p></div>
     <div><h3>It asks instead of guessing</h3><p>When the task is unclear, parmanu asks you. Every answer and assumption goes in the ledger.</p></div>
   </div>
 </section>
