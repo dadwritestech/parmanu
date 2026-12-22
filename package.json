@@ -1,6 +1,6 @@
 {
   "name": "parmanu",
-  "version": "0.4.14",
+  "version": "0.4.15",
   "description": "A coding-agent harness that makes small local models plan, verify and ask for help.",
   "homepage": "https://parmanu.dev",
   "repository": { "type": "git", "url": "git+https://github.com/dadwritestech/parmanu.git" },
