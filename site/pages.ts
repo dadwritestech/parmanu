@@ -135,7 +135,7 @@ export function home(o: { root: string; ledger: string; replay?: string; docs: D
   <h1>A coding agent for small local models.</h1>
   <p class="pitch">parmanu gets a 9B model to finish real coding tasks. It plans, runs your checks after every edit, and asks instead of guessing, on any OpenAI-compatible server such as llama.cpp, LlamaForge or vLLM.</p>
   <div class="cta"><a class="btn primary" href="#install">Install parmanu</a><a class="btn secondary" href="${r}docs/quickstart/">Read the quickstart</a></div>
-  <p class="colophon print">On one 16&nbsp;GB card, parmanu and Qwen3.5&nbsp;9B solve <b data-n="41">41 of 45</b> polyglot exercises, where aider solves 8 with the same model, and <b data-n="150">150 of 180</b> it was never tuned on. With the 27B it solves <b data-n="45">45 of 45</b>, the same as Claude Haiku&nbsp;5.5. <a href="${r}benchmarks/">Read the benchmark report</a></p>
+  <p class="colophon print">On one 16&nbsp;GB card, parmanu and Qwen3.5&nbsp;9B solve <b data-n="41">41 of 45</b> polyglot exercises, where aider solves 8 with the same model, and <b data-n="150">150 of 180</b> it was never tuned on. With the 27B it solves <b data-n="45">45 of 45</b>, the same as Claude Haiku&nbsp;5.5. <a href="${r}benchmarks/polyglot/">Read the benchmark report</a></p>
 </section>
 
 ${o.replay ? `<section class="leaf night">
@@ -243,7 +243,7 @@ export function models(root: string): string {
   <div>
     <h2>Same 9B model, five harnesses</h2>
     <p>Qwen3.5 9B Q8_0 on the same server, with the same limits. Only the harness changes. parmanu solves 41, five times what aider gets from the same weights.</p>
-    <p class="fine">All five ran in one session, where parmanu scored 35; 41 is its best configuration. Source: <a href="${root}benchmarks/">the benchmark report</a>.</p>
+    <p class="fine">All five ran in one session, where parmanu scored 35; 41 is its best configuration. Source: <a href="${root}benchmarks/polyglot/">the benchmark report</a>.</p>
   </div>
   <div class="card h2h grow">
     <p class="card-head"><code>qwen3.5-9b-q8-0</code><span>solved of 45, polyglot dev</span></p>

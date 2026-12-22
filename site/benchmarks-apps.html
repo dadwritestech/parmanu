@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>parmanu benchmarks: whole apps from one prompt (Prompt-Vault)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Tiro+Devanagari+Hindi:ital@0;1&family=Yrsa:ital,wght@0,400;0,500;0,600;1,400&family=Red+Hat+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+.viz-root{color-scheme:light;
+  --surface-0:#efe8cf;--surface-1:#efe8cf;--border:#d3c79d;--grid:#e4dbb8;--axis:#b3a67c;
+  --text-primary:#211d18;--text-secondary:#5a5246;--text-muted:#665c4e;
+  --quad:#f2d3cc;--dim:#e4dbb8;--chip:#e4dbb8;--slip:#e4dbb8;--hl:#b52b25;--void:#8f1d16;
+  --parmanu:#c5302a;--cc:#2a78d6;--oc:#1baf7a;--pi:#eda100;--aider:#e87ba4;--qwen:#eda100;--ring:#efe8cf;--ctx:#c9bd92}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])) .viz-root{color-scheme:dark;
+  --surface-0:#1f1b16;--surface-1:#1f1b16;--border:#3d3529;--grid:#2a251e;--axis:#5a5040;
+  --text-primary:#ece3c8;--text-secondary:#c2b89e;--text-muted:#958a74;
+  --quad:#4a231f;--dim:#2a251e;--chip:#2a251e;--slip:#2a251e;--hl:#e0574e;--void:#f28b7d;
+  --parmanu:#e0574e;--cc:#3987e5;--oc:#199e70;--pi:#815c0a;--aider:#be73b8;--qwen:#815c0a;--ring:#1f1b16;--ctx:#4a4134}}
+:root[data-theme="dark"] .viz-root{color-scheme:dark;
+  --surface-0:#1f1b16;--surface-1:#1f1b16;--border:#3d3529;--grid:#2a251e;--axis:#5a5040;
+  --text-primary:#ece3c8;--text-secondary:#c2b89e;--text-muted:#958a74;
+  --quad:#4a231f;--dim:#2a251e;--chip:#2a251e;--slip:#2a251e;--hl:#e0574e;--void:#f28b7d;
+  --parmanu:#e0574e;--cc:#3987e5;--oc:#199e70;--pi:#815c0a;--aider:#be73b8;--qwen:#815c0a;--ring:#1f1b16;--ctx:#4a4134}
+.viz-root,.viz-root *{box-sizing:border-box}
+body{margin:0}
+.viz-root{background:var(--surface-0);color:var(--text-primary);font:16px/1.55 "Yrsa",Georgia,"Times New Roman",serif;font-variant-numeric:oldstyle-nums;min-height:100vh;padding:28px 20px 64px}
+.viz-root .vwrap{max-width:1120px;margin:0 auto}
+.viz-root header{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:24px 48px;align-items:start}
+@media (max-width:860px){.viz-root header{grid-template-columns:1fr}}
+.viz-root .vtop{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:26px}
+.viz-root .mascot{width:40px;height:16px;flex:none}
+.viz-root header h1{font:400 48px/1.08 "Tiro Devanagari Hindi",Georgia,serif;margin:0 0 16px;max-width:16ch;text-wrap:balance}
+.viz-root header p{margin:0;color:var(--text-secondary);max-width:62ch;font-size:18px}
+.viz-root .vbrand{display:flex;align-items:center;gap:10px;font:24px/1 "Tiro Devanagari Hindi",Georgia,serif}
+.viz-root .vmono{font-family:"Red Hat Mono",ui-monospace,Consolas,monospace;font-size:12.5px}
+.viz-root .receipt{position:relative;background:var(--slip);border:1px solid var(--border);border-radius:22px;padding:20px 24px 18px 52px;margin:4px 0 14px}
+.viz-root .receipt::after{content:"";position:absolute;left:20px;top:25px;width:13px;height:13px;border-radius:50%;background:var(--surface-0);box-shadow:inset 0 0 0 2.5px var(--parmanu)}
+.viz-root .bill-head{display:flex;justify-content:space-between;color:var(--text-muted);padding-bottom:10px;border-bottom:1px solid var(--border)}
+.viz-root .bill{list-style:none;margin:0;padding:4px 0 0}
+.viz-root .bill li{display:flex;align-items:baseline;gap:8px;padding:10px 0 0}
+.viz-root .bill .k{color:var(--text-primary)}
+.viz-root .bill .k small{display:block;color:var(--text-muted);font-size:14px}
+.viz-root .bill .lead{flex:1;border-bottom:1.5px dotted var(--axis);transform:translateY(-4px);min-width:16px}
+.viz-root .bill b{font-size:21px;font-weight:600;font-variant-numeric:tabular-nums lining-nums;white-space:nowrap}
+.viz-root .bill li.hl b{color:var(--hl);font:400 26px/1 "Tiro Devanagari Hindi",Georgia,serif}
+.viz-root .bill li.vtot{margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}
+.viz-root .bill-cite{margin-top:16px;color:var(--text-muted);text-align:center}
+.viz-root .receipt.cost{margin:14px 0 18px}
+.viz-root .receipt.cost .bill b{font-size:18px}
+.viz-root .vtheme{background:transparent;border:1px solid var(--border);color:var(--text-secondary);border-radius:999px;padding:6px 10px;cursor:pointer;font:inherit;white-space:nowrap}
+.viz-root nav{display:flex;gap:6px;flex-wrap:wrap;margin:18px 0 6px}
+.viz-root nav a{background:var(--chip);color:var(--text-secondary);text-decoration:none;border-radius:999px;padding:4px 12px;font-size:15px}
+.viz-root nav a:hover{color:var(--text-primary)}
+.viz-root .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:18px 0 8px}
+.viz-root .tile{border:1px solid var(--border);border-radius:18px;padding:14px 16px;background:var(--surface-1)}
+.viz-root .tile .v{font:400 34px/1.2 "Tiro Devanagari Hindi",Georgia,serif;font-variant-numeric:tabular-nums lining-nums}
+.viz-root .tile .l{color:var(--text-secondary);font-size:15px}
+.viz-root .tile .s{color:var(--text-muted);font-size:14px;margin-top:4px}
+.viz-root .tile .mark{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--parmanu);margin-right:6px}
+.viz-root h2.sec{font:400 32px/1.2 "Tiro Devanagari Hindi",Georgia,serif;color:var(--hl);margin:52px 0 6px}
+.viz-root .panel{padding:18px 0;border-top:1px solid var(--border)}
+.viz-root .panel h3{font:400 21px/1.3 "Tiro Devanagari Hindi",Georgia,serif;margin:0 0 2px}
+.viz-root .panel .vsub{color:var(--text-muted);font-size:15px;margin:0 0 10px}
+.viz-root .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 36px}
+.viz-root .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 28px}
+@media (max-width:860px){.viz-root .grid2,.viz-root .grid3{grid-template-columns:1fr}}
+.viz-root .legend{display:flex;gap:6px 16px;flex-wrap:wrap;color:var(--text-primary);font-size:15px;margin:0 0 8px}
+.viz-root .legend span{display:inline-flex;align-items:center;gap:6px}
+.viz-root .legend i{display:inline-block;width:11px;height:11px;border-radius:50%}
+.viz-root .legend i.quad{background:var(--quad);border-radius:2px;width:14px}
+.viz-root .legend i.dot{width:18px;height:0;border-top:3px dotted var(--text-primary);border-radius:0}
+.viz-root .legend i.ln{width:18px;height:3px;border-radius:2px}
+.viz-root svg{display:block;width:100%;height:auto;overflow:visible}
+.viz-root svg text{font-family:inherit}
+.viz-root .chart{position:relative}
+.viz-root .vwm{position:absolute;right:8px;top:6px;font:14px "Tiro Devanagari Hindi",Georgia,serif;color:var(--text-muted);pointer-events:none}
+.viz-root .hit{cursor:pointer;outline:none}
+.viz-root .vnote{color:var(--text-muted);font-size:14px;margin-top:6px}
+.viz-root table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums lining-nums}
+.viz-root th{color:var(--text-secondary);font-weight:600;text-align:left;padding:6px 8px;border-bottom:1px solid var(--border)}
+.viz-root td{padding:7px 8px;border-bottom:1px solid var(--grid)}
+.viz-root td.n,.viz-root td.hc{font-variant-numeric:tabular-nums}
+.viz-root th.n,.viz-root td.n{text-align:right}
+.viz-root tr.me td{font-weight:600}
+.viz-root table.grouped tr.grp th{font:400 22px/1.2 "Tiro Devanagari Hindi",Georgia,serif;color:var(--hl);padding:26px 8px 8px;border-bottom:1px solid var(--border)}
+.viz-root table.grouped tbody:first-of-type tr.grp th{padding-top:14px}
+.viz-root table.grouped tr.grp small{font:14px "Yrsa",Georgia,serif;color:var(--text-muted);margin-left:12px}
+.viz-root table.grouped td:first-child{padding-left:20px}
+.viz-root .sw{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:0}
+.viz-root .tip{position:fixed;pointer-events:none;background:var(--slip);border:1px solid var(--border);color:var(--text-primary);border-radius:10px;padding:8px 10px;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.16);display:none;max-width:300px;z-index:9}
+.viz-root .tip b{display:block;margin-bottom:2px}
+.viz-root .tip span{color:var(--text-secondary);display:block}
+.viz-root footer{color:var(--text-muted);font-size:14px;margin-top:30px;border-top:1px solid var(--border);padding-top:12px}
+.viz-root footer li{margin:3px 0}
+</style>
+</head>
+<body>
+<div class="viz-root" id="root">
+<div class="vwrap">
+<header>
+  <div>
+    <!--standalone--><div class="vtop"><span class="vbrand">parmanu</span><button class="vtheme" id="theme" aria-label="Toggle light or dark theme">◐ Theme</button></div><!--/standalone-->
+    <h1>Whole apps from one prompt: a closer race.</h1>
+    <p>Polyglot asks an agent to make one function pass the tests it's given. This test asks for a whole browser app, built from a single prompt in an empty folder. With Qwen3.5 9B, all three ways of running parmanu finish ahead of pi and opencode, but by 1 to 5 points out of 27, not the 15 out of 45 seen on polyglot. No harness built a working spreadsheet or pomodoro timer.</p>
+    <nav aria-label="Sections"><a href="../">All benchmarks</a><a href="../polyglot/">Polyglot</a><a href="../models/">Bigger models vs Haiku</a></nav>
+  </div>
+</header>
+
+<section class="panel">
+  <h3>Prompt-Vault, Qwen3.5 9B, graded by hand</h3>
+  <p class="vsub">Nine browser apps from <a href="https://github.com/dadwritestech/Prompt-Vault/tree/0ebca12c3d2b31b6c0f06c6960ef89840c3a99ee">Prompt-Vault</a> (commit 0ebca12, the Easy, Medium and Hard tiers; the Hard tier's desktop and OCR apps left out), each built from scratch from the task's single prompt in an empty repo. Every app was then used by hand in a browser and scored 3 (works), 2 (mostly), 1 (partly) or 0 (broken or missing), out of 27. parmanu ran in three ways: the default chat (foreman), the headless agent <code>anu -p</code>, and the chat driven over stream-json.</p>
+  <table>
+    <tr><th>App</th><th class="n">parmanu</th><th class="n">parmanu agent</th><th class="n">parmanu chat (stream-json)</th><th class="n">pi</th><th class="n">opencode</th></tr>
+<tr><td>Bubble sort visualizer <small style="color:var(--text-muted)">Easy</small></td><td class="n">0</td><td class="n">2</td><td class="n">1</td><td class="n">2</td><td class="n">0</td></tr>
+<tr><td>Clock and countdown <small style="color:var(--text-muted)">Easy</small></td><td class="n">2</td><td class="n">1</td><td class="n">2</td><td class="n">2</td><td class="n">0</td></tr>
+<tr><td>Color palette generator <small style="color:var(--text-muted)">Easy</small></td><td class="n">3</td><td class="n">3</td><td class="n">3</td><td class="n">0</td><td class="n">0</td></tr>
+<tr><td>To-do list <small style="color:var(--text-muted)">Easy</small></td><td class="n">3</td><td class="n">2</td><td class="n">3</td><td class="n">1</td><td class="n">3</td></tr>
+<tr><td>Sorting visualization <small style="color:var(--text-muted)">Medium</small></td><td class="n">1</td><td class="n">1</td><td class="n">0</td><td class="n">0</td><td class="n">1</td></tr>
+<tr><td>Pixel art editor <small style="color:var(--text-muted)">Medium</small></td><td class="n">0</td><td class="n">1</td><td class="n">0</td><td class="n">0</td><td class="n">2</td></tr>
+<tr><td>Pomodoro timer <small style="color:var(--text-muted)">Medium</small></td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n">1</td><td class="n">0</td></tr>
+<tr><td>Kanban board <small style="color:var(--text-muted)">Hard</small></td><td class="n">0</td><td class="n">1</td><td class="n">0</td><td class="n">1</td><td class="n">0</td></tr>
+<tr><td>Spreadsheet in 3 stages <small style="color:var(--text-muted)">Hard</small></td><td class="n">1</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n">0</td></tr>
+    <tr><th>Total, out of 27</th><th class="n">10</th><th class="n">11</th><th class="n">9</th><th class="n">7</th><th class="n">6</th></tr>
+    <tr><td>Time for all nine (min)</td><td class="n">70</td><td class="n">155</td><td class="n">112</td><td class="n">73</td><td class="n">87</td></tr>
+  </table>
+  <p class="vnote">All three parmanu modes finish ahead of pi and opencode, but by 1 to 5 points out of 27 from one run each: a much smaller margin than on polyglot, and inside what a second run could change. No harness built a working spreadsheet or pomodoro timer at 9B. parmanu (the default) was also the fastest. The headless agent scored highest but took over twice as long.</p>
+</section>
+
+<footer>
+  <ul>
+    <li>Prompt-Vault (2026-12-20): Qwen3.5 9B Q8_0, 64K context, through LlamaForge. One harness ran all nine tasks, then the model was unloaded and reloaded before the next harness, so no harness shared a warm prompt cache with another. Each task got a 15-minute wall limit, and each repo started with Playwright tests from the prompt that the agent could run. There was no automatic grader: every score is a hand check of the finished app in a browser. Four runs edited the test kit (parmanu chat on bubble, clock and to-do; parmanu agent on palette). That doesn't change the hand-checked score.</li>
+    <li>Source tasks: <a href="https://github.com/dadwritestech/Prompt-Vault/tree/0ebca12c3d2b31b6c0f06c6960ef89840c3a99ee">dadwritestech/Prompt-Vault</a> at commit 0ebca12 (2026-11-28).</li>
+  </ul>
+</footer>
+</div>
+</div>
+<script>
+const themeBtn=document.getElementById('theme');
+if(themeBtn)themeBtn.onclick=()=>{
+  const r=document.documentElement;const dark=r.dataset.theme?r.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;
+  r.dataset.theme=dark?'light':'dark';
+};
+</script>
+</body>
+</html>

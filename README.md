@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/parmanu"><img src="https://img.shields.io/npm/v/parmanu?color=c5302a&label=npm" alt="npm version"></a>
-  <a href="https://parmanu.dev/benchmarks/"><img src="https://img.shields.io/badge/polyglot%2C%20Qwen3.5%209B-41%2F45-d9a24a" alt="Aider polyglot: Qwen3.5 9B solves 41 of 45"></a>
+  <a href="https://parmanu.dev/benchmarks/polyglot/"><img src="https://img.shields.io/badge/polyglot%2C%20Qwen3.5%209B-41%2F45-d9a24a" alt="Aider polyglot: Qwen3.5 9B solves 41 of 45"></a>
   <a href="https://parmanu.dev/docs/"><img src="https://img.shields.io/badge/docs-parmanu.dev-211d18" alt="docs"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-211d18" alt="MIT license"></a>
 </p>
@@ -27,7 +27,11 @@ anu -p "fix the failing test in src/add.ts"   # one headless run, then exit
 
 ## Benchmarks
 
-Aider polyglot, 45 exercises in six languages, graded by the benchmark's own tests in Docker. Every harness gets the same model, the same llama.cpp server and the same limits. Full method, every run and the interactive charts: [parmanu.dev/benchmarks](https://parmanu.dev/benchmarks/).
+All benchmarks, with method and every run: [parmanu.dev/benchmarks](https://parmanu.dev/benchmarks/).
+
+### Aider polyglot
+
+Aider polyglot, 45 exercises in six languages, graded by the benchmark's own tests in Docker. Every harness gets the same model, the same llama.cpp server and the same limits. Full method, every run and the interactive charts: [parmanu.dev/benchmarks/polyglot](https://parmanu.dev/benchmarks/polyglot/).
 
 <p align="center"><img src="https://parmanu.dev/assets/bench/bench-harness.png" alt="What the harness is worth: with Qwen3.5 4B parmanu solves 23 of 45 (next best 14), with 9B 41 (next best 26), with 27B 45 (next best 43)" width="543"></p>
 
@@ -38,6 +42,18 @@ Aider polyglot, 45 exercises in six languages, graded by the benchmark's own tes
 The 9B's 41 is the current configuration, tuned on these 45. In the one session where all five harnesses ran back to back it scored 35. On the 180 held-out exercises it was never tuned on, the 9B solves 150 (83%) and the 27B 96%.
 
 <p align="center"><img src="https://parmanu.dev/assets/bench/bench-heldout.png" alt="Held-out, 180 exercises never used for tuning: parmanu with Qwen3.8 27B 96%, parmanu agent with 27B 94%, parmanu with Qwen3.5 9B 83%" width="505"></p>
+
+### Whole apps from one prompt
+
+Nine browser apps from [Prompt-Vault](https://github.com/dadwritestech/Prompt-Vault) (a sorting visualizer, a pixel editor, a spreadsheet and so on), each built from one prompt in an empty folder and then used by hand in a browser: 3 points if it works, 0 if it is broken, out of 27.
+
+| Model | parmanu | pi | Claude Code | Claude Haiku |
+|---|---|---|---|---|
+| Qwen 27B | 27* | 6 | 9 | 27 |
+| Qwen4 35B-A3B | 26* | 5 | – | |
+| Qwen3.5 9B | 11 | 7 | – | |
+
+\* 0.4.15, with only the tasks 0.4.14 lost rerun on it; 0.4.14 scored 25 on the 27B and 12 on the 35B. pi and Claude Code lose most of their tasks to the same thing: the model thinks past the output cap and stops before calling a tool. parmanu notices the cut-off and asks again. One run per cell. Details: [parmanu.dev/benchmarks/models](https://parmanu.dev/benchmarks/models/) and [the 9B run](https://parmanu.dev/benchmarks/apps/).
 
 ## Install
 

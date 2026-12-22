@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>parmanu benchmarks: small local models against Claude Haiku</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Tiro+Devanagari+Hindi:ital@0;1&family=Yrsa:ital,wght@0,400;0,500;0,600;1,400&family=Red+Hat+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+.viz-root{color-scheme:light;
+  --surface-0:#efe8cf;--surface-1:#efe8cf;--border:#d3c79d;--grid:#e4dbb8;--axis:#b3a67c;
+  --text-primary:#211d18;--text-secondary:#5a5246;--text-muted:#665c4e;
+  --quad:#f2d3cc;--dim:#e4dbb8;--chip:#e4dbb8;--slip:#e4dbb8;--hl:#b52b25;--void:#8f1d16;
+  --parmanu:#c5302a;--cc:#2a78d6;--oc:#1baf7a;--pi:#eda100;--aider:#e87ba4;--qwen:#eda100;--ring:#efe8cf;--ctx:#c9bd92}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])) .viz-root{color-scheme:dark;
+  --surface-0:#1f1b16;--surface-1:#1f1b16;--border:#3d3529;--grid:#2a251e;--axis:#5a5040;
+  --text-primary:#ece3c8;--text-secondary:#c2b89e;--text-muted:#958a74;
+  --quad:#4a231f;--dim:#2a251e;--chip:#2a251e;--slip:#2a251e;--hl:#e0574e;--void:#f28b7d;
+  --parmanu:#e0574e;--cc:#3987e5;--oc:#199e70;--pi:#815c0a;--aider:#be73b8;--qwen:#815c0a;--ring:#1f1b16;--ctx:#4a4134}}
+:root[data-theme="dark"] .viz-root{color-scheme:dark;
+  --surface-0:#1f1b16;--surface-1:#1f1b16;--border:#3d3529;--grid:#2a251e;--axis:#5a5040;
+  --text-primary:#ece3c8;--text-secondary:#c2b89e;--text-muted:#958a74;
+  --quad:#4a231f;--dim:#2a251e;--chip:#2a251e;--slip:#2a251e;--hl:#e0574e;--void:#f28b7d;
+  --parmanu:#e0574e;--cc:#3987e5;--oc:#199e70;--pi:#815c0a;--aider:#be73b8;--qwen:#815c0a;--ring:#1f1b16;--ctx:#4a4134}
+.viz-root,.viz-root *{box-sizing:border-box}
+body{margin:0}
+.viz-root{background:var(--surface-0);color:var(--text-primary);font:16px/1.55 "Yrsa",Georgia,"Times New Roman",serif;font-variant-numeric:oldstyle-nums;min-height:100vh;padding:28px 20px 64px}
+.viz-root .vwrap{max-width:1120px;margin:0 auto}
+.viz-root header{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:24px 48px;align-items:start}
+@media (max-width:860px){.viz-root header{grid-template-columns:1fr}}
+.viz-root .vtop{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:26px}
+.viz-root .mascot{width:40px;height:16px;flex:none}
+.viz-root header h1{font:400 48px/1.08 "Tiro Devanagari Hindi",Georgia,serif;margin:0 0 16px;max-width:16ch;text-wrap:balance}
+.viz-root header p{margin:0;color:var(--text-secondary);max-width:62ch;font-size:18px}
+.viz-root .vbrand{display:flex;align-items:center;gap:10px;font:24px/1 "Tiro Devanagari Hindi",Georgia,serif}
+.viz-root .vmono{font-family:"Red Hat Mono",ui-monospace,Consolas,monospace;font-size:12.5px}
+.viz-root .receipt{position:relative;background:var(--slip);border:1px solid var(--border);border-radius:22px;padding:20px 24px 18px 52px;margin:4px 0 14px}
+.viz-root .receipt::after{content:"";position:absolute;left:20px;top:25px;width:13px;height:13px;border-radius:50%;background:var(--surface-0);box-shadow:inset 0 0 0 2.5px var(--parmanu)}
+.viz-root .bill-head{display:flex;justify-content:space-between;color:var(--text-muted);padding-bottom:10px;border-bottom:1px solid var(--border)}
+.viz-root .bill{list-style:none;margin:0;padding:4px 0 0}
+.viz-root .bill li{display:flex;align-items:baseline;gap:8px;padding:10px 0 0}
+.viz-root .bill .k{color:var(--text-primary)}
+.viz-root .bill .k small{display:block;color:var(--text-muted);font-size:14px}
+.viz-root .bill .lead{flex:1;border-bottom:1.5px dotted var(--axis);transform:translateY(-4px);min-width:16px}
+.viz-root .bill b{font-size:21px;font-weight:600;font-variant-numeric:tabular-nums lining-nums;white-space:nowrap}
+.viz-root .bill li.hl b{color:var(--hl);font:400 26px/1 "Tiro Devanagari Hindi",Georgia,serif}
+.viz-root .bill li.vtot{margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}
+.viz-root .bill-cite{margin-top:16px;color:var(--text-muted);text-align:center}
+.viz-root .receipt.cost{margin:14px 0 18px}
+.viz-root .receipt.cost .bill b{font-size:18px}
+.viz-root .vtheme{background:transparent;border:1px solid var(--border);color:var(--text-secondary);border-radius:999px;padding:6px 10px;cursor:pointer;font:inherit;white-space:nowrap}
+.viz-root nav{display:flex;gap:6px;flex-wrap:wrap;margin:18px 0 6px}
+.viz-root nav a{background:var(--chip);color:var(--text-secondary);text-decoration:none;border-radius:999px;padding:4px 12px;font-size:15px}
+.viz-root nav a:hover{color:var(--text-primary)}
+.viz-root .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:18px 0 8px}
+.viz-root .tile{border:1px solid var(--border);border-radius:18px;padding:14px 16px;background:var(--surface-1)}
+.viz-root .tile .v{font:400 34px/1.2 "Tiro Devanagari Hindi",Georgia,serif;font-variant-numeric:tabular-nums lining-nums}
+.viz-root .tile .l{color:var(--text-secondary);font-size:15px}
+.viz-root .tile .s{color:var(--text-muted);font-size:14px;margin-top:4px}
+.viz-root .tile .mark{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--parmanu);margin-right:6px}
+.viz-root h2.sec{font:400 32px/1.2 "Tiro Devanagari Hindi",Georgia,serif;color:var(--hl);margin:52px 0 6px}
+.viz-root .panel{padding:18px 0;border-top:1px solid var(--border)}
+.viz-root .panel h3{font:400 21px/1.3 "Tiro Devanagari Hindi",Georgia,serif;margin:0 0 2px}
+.viz-root .panel .vsub{color:var(--text-muted);font-size:15px;margin:0 0 10px}
+.viz-root .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 36px}
+.viz-root .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 28px}
+@media (max-width:860px){.viz-root .grid2,.viz-root .grid3{grid-template-columns:1fr}}
+.viz-root .legend{display:flex;gap:6px 16px;flex-wrap:wrap;color:var(--text-primary);font-size:15px;margin:0 0 8px}
+.viz-root .legend span{display:inline-flex;align-items:center;gap:6px}
+.viz-root .legend i{display:inline-block;width:11px;height:11px;border-radius:50%}
+.viz-root .legend i.quad{background:var(--quad);border-radius:2px;width:14px}
+.viz-root .legend i.dot{width:18px;height:0;border-top:3px dotted var(--text-primary);border-radius:0}
+.viz-root .legend i.ln{width:18px;height:3px;border-radius:2px}
+.viz-root svg{display:block;width:100%;height:auto;overflow:visible}
+.viz-root svg text{font-family:inherit}
+.viz-root .chart{position:relative}
+.viz-root .vwm{position:absolute;right:8px;top:6px;font:14px "Tiro Devanagari Hindi",Georgia,serif;color:var(--text-muted);pointer-events:none}
+.viz-root .hit{cursor:pointer;outline:none}
+.viz-root .vnote{color:var(--text-muted);font-size:14px;margin-top:6px}
+.viz-root table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums lining-nums}
+.viz-root th{color:var(--text-secondary);font-weight:600;text-align:left;padding:6px 8px;border-bottom:1px solid var(--border)}
+.viz-root td{padding:7px 8px;border-bottom:1px solid var(--grid)}
+.viz-root td.n,.viz-root td.hc{font-variant-numeric:tabular-nums}
+.viz-root th.n,.viz-root td.n{text-align:right}
+.viz-root tr.me td{font-weight:600}
+.viz-root table.grouped tr.grp th{font:400 22px/1.2 "Tiro Devanagari Hindi",Georgia,serif;color:var(--hl);padding:26px 8px 8px;border-bottom:1px solid var(--border)}
+.viz-root table.grouped tbody:first-of-type tr.grp th{padding-top:14px}
+.viz-root table.grouped tr.grp small{font:14px "Yrsa",Georgia,serif;color:var(--text-muted);margin-left:12px}
+.viz-root table.grouped td:first-child{padding-left:20px}
+.viz-root .sw{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:0}
+.viz-root .tip{position:fixed;pointer-events:none;background:var(--slip);border:1px solid var(--border);color:var(--text-primary);border-radius:10px;padding:8px 10px;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.16);display:none;max-width:300px;z-index:9}
+.viz-root .tip b{display:block;margin-bottom:2px}
+.viz-root .tip span{color:var(--text-secondary);display:block}
+.viz-root footer{color:var(--text-muted);font-size:14px;margin-top:30px;border-top:1px solid var(--border);padding-top:12px}
+.viz-root footer li{margin:3px 0}
+.viz-root .heat{display:grid;gap:2px;font-variant-numeric:tabular-nums lining-nums;font-size:15px}
+.viz-root .heat .hh{color:var(--text-secondary);font-size:13.5px;line-height:1.2;padding:4px 4px 6px;align-self:end;text-align:center}
+.viz-root .heat .rh{color:var(--text-primary);padding:6px 8px 6px 0;align-self:center}
+.viz-root .heat .c{border-radius:4px;text-align:center;padding:7px 0;font-weight:600;cursor:default}
+.viz-root .heat .c.s0{background:var(--dim);color:var(--text-muted)}
+.viz-root .heat .c.s1{background:color-mix(in oklab,var(--parmanu) 22%,var(--surface-0));color:var(--text-primary)}
+.viz-root .heat .c.s2{background:color-mix(in oklab,var(--parmanu) 48%,var(--surface-0));color:var(--text-primary)}
+.viz-root .heat .c.s3{background:color-mix(in oklab,var(--parmanu) 80%,var(--surface-0));color:#fff}
+.viz-root .heat .c.tot{background:transparent;border-top:1px solid var(--border);border-radius:0;color:var(--text-primary)}
+.viz-root .heat .c.miss{font-weight:400}
+.viz-root .heat .c.miss::after{content:"·";color:var(--text-muted)}
+.viz-root .scale{display:flex;gap:10px;align-items:center;color:var(--text-muted);font-size:14px;margin:10px 0 0;flex-wrap:wrap}
+.viz-root .scale i{display:inline-block;width:22px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:4px}
+.viz-root .tiles .tile.loss .v{color:var(--hl)}
+.viz-root .legend i.out{background:transparent;box-shadow:inset 0 0 0 2px var(--parmanu)}
+.viz-root .legend i.ref{width:18px;height:0;border-top:2px dashed var(--text-primary);border-radius:0}
+.viz-root details{margin-top:8px}
+.viz-root details summary{cursor:pointer;color:var(--text-secondary)}
+</style>
+</head>
+<body>
+<div class="viz-root" id="root">
+<div class="vwrap">
+<header>
+  <div>
+    <!--standalone--><div class="vtop"><span class="vbrand">parmanu</span><button class="vtheme" id="theme" aria-label="Toggle light or dark theme">◐ Theme</button></div><!--/standalone-->
+    <h1>Small local models against Claude Haiku.</h1>
+    <p>The same nine browser apps, built from one prompt in an empty folder, by four local Qwen models (4B to 35B) and by Claude Haiku. Every app was used by hand in a browser. At 27B and 35B, parmanu gets to within a point of Haiku's 27 out of 27. pi and Claude Code, running the same local models, score 5 to 9.</p>
+    <nav aria-label="Sections"><a href="../">All benchmarks</a><a href="../apps/">9B run</a><a href="#size">By model size</a><a href="#tasks">Task by task</a><a href="#time">Time</a><a href="#mix">Grades</a><a href="#why">Why the others lost</a><a href="#caveats">What this doesn't show</a><a href="#table">All results</a></nav>
+  </div>
+  <section class="receipt" aria-label="Headline numbers">
+    <div class="bill-head vmono"><span>Prompt-Vault, 9 apps, hand-checked</span><span>2026-12-22</span></div>
+    <ul class="bill">
+      <li><span class="k">Claude Haiku <small>frontier reference, Claude Code</small></span><span class="lead"></span><b>27</b></li>
+      <li class="hl"><span class="k">parmanu + Qwen 27B <small>0.4.15 build, local GPU</small></span><span class="lead"></span><b>27*</b></li>
+      <li class="hl"><span class="k">parmanu + Qwen4 35B-A3B <small>0.4.15 build, local GPU</small></span><span class="lead"></span><b>26*</b></li>
+      <li><span class="k">Claude Code + Qwen 27B</span><span class="lead"></span><b>9</b></li>
+      <li><span class="k">pi + Qwen 27B</span><span class="lead"></span><b>6</b></li>
+      <li class="vtot"><span class="k">pi + Qwen4 35B-A3B</span><span class="lead"></span><b>5</b></li>
+    </ul>
+    <p class="bill-cite vmono">out of 27 · * composite, see below</p>
+  </section>
+</header>
+
+<h2 class="sec" id="size">By model size</h2>
+<section class="panel">
+  <h3>Best hand-checked score for each harness, out of 27</h3>
+  <p class="vsub">Each bar is one run of all nine apps. The solid parmanu bar is the released 0.4.14. The outline shows the 0.4.15 build, where only the tasks 0.4.14 lost were rerun. Claude Code was only run on the 27B, and opencode only on 4B and 9B.</p>
+  <div class="legend" id="size-legend"></div>
+  <div class="chart" id="size-chart"></div>
+  <p class="vnote">At 4B and 9B no harness builds most of these apps (<a href="../apps/">the full 9B run</a>, with all three parmanu modes). The gap opens at 27B and up: the models can write the apps, and the result then depends on whether the harness recovers when the model goes wrong.</p>
+</section>
+
+<h2 class="sec" id="tasks">Task by task</h2>
+<section class="panel">
+  <div class="grid2">
+    <div>
+      <h3>Qwen 27B (IQ4, DFlash)</h3>
+      <p class="vsub">Every task, every harness. Hover a cell for what was checked.</p>
+      <div class="heat" id="heat27"></div>
+    </div>
+    <div>
+      <h3>Qwen4 35B-A3B (Q4_K_XL, MTP)</h3>
+      <p class="vsub">Two views of 0.4.15: one full run of the build it grew from, and 0.4.14 with its five lost tasks rerun on 0.4.15.</p>
+      <div class="heat" id="heat35"></div>
+    </div>
+  </div>
+  <div class="scale"><span><i class="s" style="background:var(--dim)"></i>0 broken or missing</span><span><i style="background:color-mix(in oklab,var(--parmanu) 22%,var(--surface-0))"></i>1 partly</span><span><i style="background:color-mix(in oklab,var(--parmanu) 48%,var(--surface-0))"></i>2 mostly</span><span><i style="background:color-mix(in oklab,var(--parmanu) 80%,var(--surface-0))"></i>3 works</span><span>· not rerun: the grade is carried over from the earlier run</span></div>
+</section>
+
+<h2 class="sec" id="time">Time against score</h2>
+<section class="panel">
+  <h3>Minutes for all nine apps, and the score they earned</h3>
+  <p class="vsub">One dot per full run, so the 0.4.15 composites are left out. The best place is the top left: a high score in little time. Claude Haiku has no dot because it ran on Anthropic's servers, so its time isn't comparable.</p>
+  <div class="legend" id="time-legend"></div>
+  <div class="chart" id="time-chart"></div>
+  <p class="vnote">pi is often the fastest because it stops early: when the model's reply is cut off, the run ends with no app. Claude Code is the slowest at 27B because six of its nine runs hit the 16-minute wall. On the 35B, parmanu took the same 47 minutes as pi and scored 25 to its 5.</p>
+</section>
+
+<h2 class="sec" id="mix">How the points split</h2>
+<section class="panel">
+  <h3>The nine apps in each full run, by grade</h3>
+  <p class="vsub">Each bar is one run of all nine apps on the 27B or 35B, split into apps that work, mostly work, partly work, or are broken or missing.</p>
+  <div class="legend" id="mix-legend"></div>
+  <div class="chart" id="mix-chart"></div>
+  <p class="vnote">pi and Claude Code mostly fail outright: an app works, or there is no app. parmanu's full runs miss with "mostly" and "partly" apps, where it got close and a detail was wrong. The four broken apps from 0.4.14 on the 35B are the Bun timeout crashes, which 0.4.15 fixes.</p>
+</section>
+
+<h2 class="sec" id="why">Why the others lost</h2>
+<section class="panel">
+  <h3>The same failure, in every harness except parmanu</h3>
+  <p class="vsub">Qwen models sometimes think for 50,000 to 67,000 characters and hit the 16,384-token output cap before calling a tool. What a harness does next decides the task.</p>
+  <div class="tiles">
+    <div class="tile loss"><div class="v">7 of 9</div><div class="l">pi + 27B</div><div class="s">Treats the cut-off reply as the end of the run, so no app is written.</div></div>
+    <div class="tile loss"><div class="v">6 of 9</div><div class="l">Claude Code + 27B</div><div class="s">Asks again with the same cap, so the model repeats itself until the 16-minute wall.</div></div>
+    <div class="tile loss"><div class="v">6 of 9</div><div class="l">pi + 35B-A3B</div><div class="s">The same stop as on the 27B: this is a Qwen-family habit, not one model's.</div></div>
+    <div class="tile"><div class="v"><span class="mark"></span>0 of 9</div><div class="l">parmanu + 27B or 35B-A3B</div><div class="s">Notices the cut-off and asks again with a smaller output cap, so the model has to act.</div></div>
+  </div>
+  <p class="vnote">Tasks lost to the cut-off loop, by harness. parmanu 0.4.14 had a different problem on the 35B: five runs crashed on Bun's built-in 300-second fetch timeout, because agent mode doesn't stream and a long reply is silent until it finishes. 0.4.15 turns that timeout off. All five tasks were then rerun, and each scored 3.</p>
+</section>
+
+<h2 class="sec" id="caveats">What this doesn't show</h2>
+<section class="panel">
+  <ul>
+    <li><b>The 0.4.15 scores are composites.</b> On the 27B, the four tasks that parmanu's context mode dropped were rerun with the spec audit on. On the 35B, the five tasks that 0.4.14 lost were rerun. A clean 9-task run of 0.4.15 on the 27B hasn't been done. The 35B's one full run on a 0.4.15 predecessor scored 25.</li>
+    <li><b>One run per cell.</b> Any score could move by a point or two on a second run.</li>
+    <li><b>Speed.</b> The 0.4.15 reruns took 9 to 18 minutes per app on two 16 GB consumer GPUs. Haiku is much faster.</li>
+    <li><b>The prompts are public.</b> Prompt-Vault apps are small and self-contained. Real repositories are the job of the SWE-bench subset, which hasn't been run yet.</li>
+  </ul>
+</section>
+
+<h2 class="sec" id="table">All results</h2>
+<section class="panel">
+  <p class="vsub">Hand-checked score per app, out of 3. A dash means the harness wasn't run on that model.</p>
+  <div id="full-table"></div>
+</section>
+
+<footer>
+  <ul>
+    <li>Method: one harness ran all nine apps, then the model was unloaded and reloaded before the next harness, so no harness shared a warm prompt cache. Every task had a 15-minute wall limit (per stage for the spreadsheet), and every repo started with the prompt's Playwright tests, which the agent could run. There was no automatic grader. Each app was opened in Chromium and used by hand (Playwright scripts with a real mouse, a fake clock for the timers, and a reload to check saving), then scored 3 works, 2 mostly, 1 partly, 0 broken or missing.</li>
+    <li>Models, all through LlamaForge on an RTX 5080 plus an RTX 5060 Ti (16 GB each): Qwen3.5 4B BF16, Qwen3.5 9B Q8_0, Qwen3.8 27B IQ4 with DFlash (120K context), Qwen4 35B-A3B UD-Q4_K_XL with MTP (64K for the pi and agent runs, 120K for the full 0.4.15-predecessor run). Haiku ran as a Claude Code subagent. Claude Code 2.1.353 on the local 27B ran through a proxy that merges its system blocks into one, because the Qwen chat template rejects more than one.</li>
+    <li>Harnesses: parmanu 0.4.14 (<code>anu -p</code>, agent engine). The parmanu 0.4.15 build adds recovery from context overflow, a resized output cap after a cut-off reply, a retry on a dropped connection, a spec audit before "done", and no fetch idle timeout. pi with temperature 0.2 and thinking off. opencode.</li>
+    <li>Source tasks: <a href="https://github.com/dadwritestech/Prompt-Vault/tree/0ebca12c3d2b31b6c0f06c6960ef89840c3a99ee">dadwritestech/Prompt-Vault</a> at commit 0ebca12 (Easy, Medium and Hard tiers; the Hard tier's desktop and OCR apps left out).</li>
+  </ul>
+</footer>
+<div class="tip" id="tip" role="tooltip"></div>
+</div>
+</div>
+<script>
+(()=>{
+const themeBtn=document.getElementById('theme');
+if(themeBtn)themeBtn.onclick=()=>{const r=document.documentElement;const dark=r.dataset.theme?r.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;r.dataset.theme=dark?'light':'dark';};
+const tip=document.getElementById('tip');
+const showTip=(e,h)=>{tip.innerHTML=h;tip.style.display='block';tip.style.left=Math.min(e.clientX+14,innerWidth-310)+'px';tip.style.top=(e.clientY+14)+'px';};
+const hideTip=()=>{tip.style.display='none';};
+const hover=(n,h)=>{n.addEventListener('mousemove',e=>showTip(e,h));n.addEventListener('mouseleave',hideTip);n.setAttribute('tabindex','0');n.addEventListener('focus',()=>{const r=n.getBoundingClientRect();showTip({clientX:r.right,clientY:r.top},h)});n.addEventListener('blur',hideTip);};
+const NS='http://www.w3.org/2000/svg';
+const S=(t,a,p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e;};
+
+const H=[{k:'parmanu',n:'parmanu',c:'var(--parmanu)'},{k:'pi',n:'pi',c:'var(--pi)'},{k:'cc',n:'Claude Code',c:'var(--cc)'},{k:'oc',n:'opencode',c:'var(--oc)'}];
+const SIZE=[
+ {m:'Qwen3.5 4B',parmanu:6,pi:5,oc:6,note:'parmanu 0.4.14 agent mode. The default chat scored 4.'},
+ {m:'Qwen3.5 9B',parmanu:11,pi:7,oc:6,note:'parmanu 0.4.14 agent mode. The default chat scored 10.'},
+ {m:'Qwen 27B',parmanu:25,p15:27,pi:6,cc:9,note:'0.4.15: context-mode run with its four lost tasks rerun.'},
+ {m:'Qwen4 35B-A3B',parmanu:12,p15:26,pi:5,note:'0.4.14 lost five tasks to the Bun timeout. 0.4.15: those five rerun. One full run on a 0.4.15 predecessor scored 25.'}];
+// legend
+const lg=document.getElementById('size-legend');
+lg.innerHTML=H.map(h=>`<span><i style="background:${h.c}"></i>${h.n}</span>`).join('')+'<span><i class="out"></i>parmanu 0.4.15 build</span><span><i class="ref"></i>Claude Haiku, 27</span>';
+// grouped horizontal bars
+{const W=1080,L=130,R=40,bh=14,gap=3,grp=20,top=26;
+ const rows=SIZE.map(d=>H.filter(h=>d[h.k]!=null));
+ let Ht=top;rows.forEach(r=>Ht+=r.length*(bh+gap)+grp);Ht+=10;
+ const svg=S('svg',{viewBox:`0 0 ${W} ${Ht}`,role:'img','aria-label':'Best score out of 27 for each harness and model size'});
+ const x=v=>L+v/27*(W-L-R);
+ for(let v=0;v<=27;v+=3){S('line',{x1:x(v),x2:x(v),y1:top-6,y2:Ht-8,stroke:'var(--grid)','stroke-width':1},svg);const t=S('text',{x:x(v),y:top-12,'text-anchor':'middle','font-size':12,fill:'var(--text-muted)'},svg);t.textContent=v;}
+ let y=top;
+ SIZE.forEach((d,i)=>{const r=rows[i];const gh=r.length*(bh+gap)-gap;
+  const lab=S('text',{x:L-12,y:y+gh/2+5,'text-anchor':'end','font-size':15,fill:'var(--text-primary)'},svg);lab.textContent=d.m;
+  r.forEach(h=>{const v=d[h.k];
+   const g=S('g',{class:'hit'},svg);
+   S('rect',{x:L,y:y-2,width:W-L-R,height:bh+4,fill:'transparent'},g);
+   if(h.k==='parmanu'&&d.p15!=null){S('rect',{x:L+1,y:y+1,width:Math.max(0,x(d.p15)-L-2),height:bh-2,rx:4,fill:'none',stroke:h.c,'stroke-width':2},g);}
+   const w=Math.max(2,x(v)-L);
+   S('path',{d:`M${L},${y}h${w-4}a4,4 0 0 1 4,4v${bh-8}a4,4 0 0 1 -4,4h${-(w-4)}z`,fill:h.c},g);
+   const lx=h.k==='parmanu'&&d.p15!=null?x(d.p15)+6:x(v)+6;
+   const t=S('text',{x:lx,y:y+bh-2,'font-size':13,fill:'var(--text-primary)'},g);
+   t.textContent=h.k==='parmanu'&&d.p15!=null?`${v} → ${d.p15}`:v;
+   hover(g,`<b>${h.n} + ${d.m}</b><span>${v} of 27${h.k==='parmanu'&&d.p15!=null?`, ${d.p15} with the 0.4.15 build`:''}</span>${h.k==='parmanu'?`<span>${d.note}</span>`:''}`);
+   y+=bh+gap;});
+  y+=grp-gap;});
+ S('line',{x1:x(27),x2:x(27),y1:top-6,y2:Ht-8,stroke:'var(--text-primary)','stroke-width':2,'stroke-dasharray':'5 4'},svg);
+ const ht=S('text',{x:x(27)-6,y:Ht-12,'text-anchor':'end','font-size':13,fill:'var(--text-primary)'},svg);ht.textContent='Haiku 27';
+ document.getElementById('size-chart').appendChild(svg);}
+
+// task data
+const TASKS=['Bubble sort','Clock','Palette','To-do','Sorting viz','Pixel editor','Pomodoro','Kanban','Spreadsheet'];
+const T27={cols:['Haiku','parmanu 0.4.14','parmanu 0.4.15*','pi','Claude Code'],
+ v:[[3,3,3,3,3],[3,3,3,0,0],[3,3,3,0,3],[3,3,3,3,3],[3,2,3,0,0],[3,2,3,0,0],[3,3,3,0,0],[3,3,3,0,0],[3,3,3,0,0]],
+ carry:[[2,2],[3,2],[5,2],[7,2],[8,2]],carryNote:'not rerun, context-mode grade',
+ why:{'4,1':'Merge sort off by one at the end','5,1':'Redo does nothing: history stores only old values','1,3':'No app: cut off at the output cap, run ended','1,4':'No app: same reasoning repeated until the wall'}};
+const T35={cols:['parmanu 0.4.14','0.4.15 full run','0.4.15*','pi'],
+ v:[[3,3,3,1],[3,3,3,0],[3,3,3,0],[2,3,2,3],[1,1,3,1],[0,3,3,0],[0,3,3,0],[0,3,3,0],[0,3,3,0]],
+ carry:[[0,2],[1,2],[2,2],[3,2]],carryNote:'not rerun, 0.4.14 grade',
+ why:{'3,0':'Clear All deletes the saved list, so the starter tasks return on reload','4,0':'Bars never move: sorts a copy, redraws the original','5,0':'Crashed at 300 s: Bun fetch timeout','6,0':'Crashed at 300 s: Bun fetch timeout','7,0':'Crashed at 300 s: Bun fetch timeout','8,0':'Crashed at 903 s','4,1':'Bars never move: heights are copied only at reset','0,3':'Stops after one pass and says Sorted!','4,3':'Only insertion and merge work'}};
+function heat(id,d){const el=document.getElementById(id);el.style.gridTemplateColumns=`minmax(96px,1.2fr) repeat(${d.cols.length},minmax(48px,1fr))`;
+ let h='<div></div>'+d.cols.map(c=>`<div class="hh">${c}</div>`).join('');el.innerHTML=h;
+ const carry=new Set(d.carry.map(a=>a.join(',')));
+ TASKS.forEach((t,i)=>{const r=document.createElement('div');r.className='rh';r.textContent=t;el.appendChild(r);
+  d.cols.forEach((c,j)=>{const v=d.v[i][j];const n=document.createElement('div');n.className=`c s${v}`+(carry.has(i+','+j)?' miss':'');n.textContent=v;el.appendChild(n);
+   const w=d.why[i+','+j];hover(n,`<b>${t} · ${c}</b><span>${v} of 3${carry.has(i+','+j)?` (${d.carryNote})`:''}</span>${w?`<span>${w}</span>`:''}`);});});
+ const tr=document.createElement('div');tr.className='rh';tr.innerHTML='<b>Total</b>';el.appendChild(tr);
+ d.cols.forEach((c,j)=>{const n=document.createElement('div');n.className='c tot';n.textContent=d.v.reduce((a,r)=>a+r[j],0);el.appendChild(n);});}
+heat('heat27',T27);heat('heat35',T35);
+
+// time against score (full runs only)
+{const PTS=[
+  {h:'parmanu',m:'4B',v:6,t:149,lab:'0.4.14 agent',dx:10,dy:16},{h:'pi',m:'4B',v:5,t:95,dx:10,dy:16},{h:'oc',m:'4B',v:6,t:90,dx:8,dy:-10},
+  {h:'parmanu',m:'9B',v:11,t:155,lab:'0.4.14 agent',dx:10,dy:-8},{h:'pi',m:'9B',v:7,t:73,dx:-10,dy:-8,end:1},{h:'oc',m:'9B',v:6,t:87,dx:-10,dy:-8,end:1},
+  {h:'parmanu',m:'27B',v:25,t:87,lab:'0.4.14 agent',dx:10,dy:5},{h:'pi',m:'27B',v:6,t:40,dx:-10,dy:-6,end:1},{h:'cc',m:'27B',v:9,t:156,dx:10,dy:5},
+  {h:'parmanu',m:'35B-A3B',v:25,t:47,lab:'0.4.15 predecessor',dx:-10,dy:-10,end:1},{h:'parmanu',m:'35B-A3B',v:12,t:48,lab:'0.4.14 agent, 5 crashed',dx:10,dy:5},{h:'pi',m:'35B-A3B',v:5,t:43,dx:10,dy:18}];
+ document.getElementById('time-legend').innerHTML=H.map(h=>`<span><i style="background:${h.c}"></i>${h.n}</span>`).join('')+'<span><i class="ref"></i>Claude Haiku, 27</span>';
+ const W=1080,L=56,R=40,T=20,B=48,Hh=420,xm=180;
+ const svg=S('svg',{viewBox:`0 0 ${W} ${Hh}`,role:'img','aria-label':'Score out of 27 against minutes for all nine apps, one dot per full run'});
+ const x=t=>L+t/xm*(W-L-R),y=v=>Hh-B-v/27*(Hh-B-T);
+ for(let v=0;v<=27;v+=9){S('line',{x1:L,x2:W-R,y1:y(v),y2:y(v),stroke:'var(--grid)'},svg);const a=S('text',{x:L-10,y:y(v)+4,'text-anchor':'end','font-size':12,fill:'var(--text-muted)'},svg);a.textContent=v;}
+ for(let t=0;t<=xm;t+=30){S('line',{x1:x(t),x2:x(t),y1:T,y2:Hh-B,stroke:'var(--grid)'},svg);const a=S('text',{x:x(t),y:Hh-B+20,'text-anchor':'middle','font-size':12,fill:'var(--text-muted)'},svg);a.textContent=t;}
+ const xl=S('text',{x:(L+W-R)/2,y:Hh-8,'text-anchor':'middle','font-size':13,fill:'var(--text-secondary)'},svg);xl.textContent='minutes for all nine apps';
+ const yl=S('text',{x:14,y:(T+Hh-B)/2,'text-anchor':'middle','font-size':13,fill:'var(--text-secondary)',transform:`rotate(-90 14 ${(T+Hh-B)/2})`},svg);yl.textContent='score / 27';
+ S('line',{x1:L,x2:W-R,y1:y(27),y2:y(27),stroke:'var(--text-primary)','stroke-width':2,'stroke-dasharray':'5 4'},svg);
+ const hl=S('text',{x:W-R,y:y(27)-8,'text-anchor':'end','font-size':13,fill:'var(--text-primary)'},svg);hl.textContent='Claude Haiku 27';
+ PTS.forEach(p=>{const h=H.find(q=>q.k===p.h);const g=S('g',{class:'hit'},svg);
+  S('circle',{cx:x(p.t),cy:y(p.v),r:16,fill:'transparent'},g);
+  S('circle',{cx:x(p.t),cy:y(p.v),r:7,fill:h.c,stroke:'var(--surface-1)','stroke-width':2},g);
+  const tx=S('text',{x:x(p.t)+p.dx,y:y(p.v)+p.dy,'text-anchor':p.end?'end':'start','font-size':12.5,fill:'var(--text-primary)'},g);tx.textContent=p.m;
+  hover(g,`<b>${h.n} + Qwen ${p.m}</b><span>${p.v} of 27 in ${p.t} min</span>${p.lab?`<span>${p.lab}</span>`:''}`);});
+ document.getElementById('time-chart').appendChild(svg);}
+
+// grade mix (full runs only)
+{const col=(d,j)=>d.v.map(r=>r[j]);
+ const RUNS=[{n:'Haiku, 27B column',k:'ref',g:col(T27,0),m:'Claude Haiku (Claude Code)'},{n:'parmanu 0.4.14',g:col(T27,1),m:'Qwen 27B'},{n:'pi',g:col(T27,3),m:'Qwen 27B'},{n:'Claude Code',g:col(T27,4),m:'Qwen 27B'},
+  {n:'parmanu, full run',g:col(T35,1),m:'Qwen4 35B-A3B'},{n:'parmanu 0.4.14',g:col(T35,0),m:'Qwen4 35B-A3B'},{n:'pi',g:col(T35,3),m:'Qwen4 35B-A3B'}];
+ RUNS[0].n='Claude Haiku';
+ const G=[{v:3,n:'works',c:'var(--parmanu)'},{v:2,n:'mostly',c:'color-mix(in oklab,var(--parmanu) 60%,var(--surface-0))'},{v:1,n:'partly',c:'color-mix(in oklab,var(--parmanu) 22%,var(--surface-0))'},{v:0,n:'broken or missing',c:'var(--dim)'}];
+ document.getElementById('mix-legend').innerHTML=G.map(g=>`<span><i style="background:${g.c}"></i>${g.n}</span>`).join('');
+ const W=1080,L=190,R=250,bh=18,gap=10,sep=26,T=8;
+ const Hh=T+RUNS.length*(bh+gap)+sep*2+3*(bh+6);
+ const svg=S('svg',{viewBox:`0 0 ${W} ${Hh}`,role:'img','aria-label':'Grades of the nine apps in each full run'});
+ const u=(W-L-R)/9;let y=T,last='';
+ RUNS.forEach(r=>{if(r.m!==last){if(last)y+=sep-gap;const gh=S('text',{x:0,y:y+bh-4,'font-size':13,'font-weight':600,fill:'var(--text-secondary)'},svg);gh.textContent=r.m==='Claude Haiku (Claude Code)'?'Reference':r.m;last=r.m;y+=bh+6;}
+  const lab=S('text',{x:L-12,y:y+bh-4,'text-anchor':'end','font-size':14,fill:'var(--text-primary)'},svg);lab.textContent=r.n;
+  let x0=L;const cnt=G.map(g=>r.g.filter(v=>v===g.v).length);
+  G.forEach((g,i)=>{const n=cnt[i];if(!n)return;const w=n*u;const grp=S('g',{class:'hit'},svg);
+   S('rect',{x:x0+1,y,width:w-2,height:bh,rx:4,fill:g.c},grp);
+   hover(grp,`<b>${r.n} · ${r.m}</b><span>${n} of 9 ${g.n}</span>`);x0+=w;});
+  const sm=S('text',{x:W-R+12,y:y+bh-4,'font-size':13,fill:'var(--text-secondary)'},svg);
+  sm.textContent=G.map((g,i)=>cnt[i]?`${cnt[i]} ${g.n.split(' ')[0]}`:null).filter(Boolean).join(' · ');
+  y+=bh+gap;});
+ document.getElementById('mix-chart').appendChild(svg);}
+
+// full table
+const ROWS=[['Qwen3.5 4B','parmanu 0.4.14 agent',6],['Qwen3.5 4B','parmanu 0.4.14 chat',4],['Qwen3.5 4B','pi',5],['Qwen3.5 4B','opencode',6],
+ ['Qwen3.5 9B','parmanu 0.4.14 agent',11],['Qwen3.5 9B','parmanu 0.4.14 chat',10],['Qwen3.5 9B','pi',7],['Qwen3.5 9B','opencode',6],
+ ['Qwen 27B','parmanu 0.4.14 agent',25],['Qwen 27B','parmanu 0.4.15* (context mode + 4 reruns)',27],['Qwen 27B','pi',6],['Qwen 27B','Claude Code',9],
+ ['Qwen4 35B-A3B','parmanu 0.4.14 agent',12],['Qwen4 35B-A3B','parmanu 0.4.15 predecessor, full run',25],['Qwen4 35B-A3B','parmanu 0.4.15* (0.4.14 + 5 reruns)',26],['Qwen4 35B-A3B','pi',5],
+ ['Claude Haiku','Claude Code',27]];
+let tb='<table class="grouped">';let last='';
+ROWS.forEach(([m,h,v])=>{if(m!==last){tb+=(last?'</tbody>':'')+`<tbody><tr class="grp"><th colspan="2">${m}</th></tr>`;last=m;}
+ tb+=`<tr${h.startsWith('parmanu')?' class="me"':''}><td>${h}</td><td class="n">${v} / 27</td></tr>`;});
+document.getElementById('full-table').innerHTML=tb+'</tbody></table>';
+})();
+</script>
+</body>
+</html>

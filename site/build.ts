@@ -230,18 +230,28 @@ emit("changelog/index.html", layout({
   desc: "What each parmanu release added.",
 }));
 
-// Benchmarks: the report inlined into the page. Its CSS is scoped under .viz-root and its class names avoid the
-// site's, so the two share one document: one theme toggle, one header, section links that scroll the page.
-{
-  const report = read(join(here, "benchmarks.html"));
+// Benchmarks: each report inlined into a page. Their CSS is scoped under .viz-root and their class names avoid the
+// site's, so a report and the site share one document: one theme toggle, one header, section links that scroll the page.
+const BENCH_PAGES = [
+  { file: "benchmarks-index.html", path: "benchmarks/", title: "Benchmarks",
+    desc: "Every parmanu benchmark: small local models and harnesses on the same GPU, with Claude as the reference." },
+  { file: "benchmarks.html", path: "benchmarks/polyglot/", title: "Benchmarks: Aider polyglot",
+    desc: "parmanu against Claude Code, opencode, pi and aider on the Aider polyglot benchmark, same model, same server, same limits." },
+  { file: "benchmarks-models.html", path: "benchmarks/models/", title: "Benchmarks: small local models against Claude Haiku",
+    desc: "Nine whole apps from one prompt, hand-checked: parmanu, pi and Claude Code on Qwen models from 4B to 35B, against Claude Haiku." },
+  { file: "benchmarks-apps.html", path: "benchmarks/apps/", title: "Benchmarks: whole apps at 9B",
+    desc: "parmanu, pi and opencode build nine whole apps from one prompt on Qwen3.5 9B, every app checked by hand." },
+];
+for (const b of BENCH_PAGES) {
+  const report = read(join(here, b.file));
   const css = report.match(/<style>([\s\S]*?)<\/style>/)?.[1];
   const body = report.match(/<body>([\s\S]*?)<\/body>/)?.[1];
-  if (!css || !body) throw new Error("benchmarks.html: no <style> or <body>");
+  if (!css || !body) throw new Error(`${b.file}: no <style> or <body>`);
   // The report's own brand row and theme button are for the standalone file; the site header has both.
   const inline = body.replace(/<!--standalone-->[\s\S]*?<!--\/standalone-->/g, "");
-  emit("benchmarks/index.html", layout({
-    title: "Benchmarks", root: "../", active: "benchmarks", site, path: "benchmarks/",
-    desc: "parmanu against Claude Code, opencode, pi and aider on the Aider polyglot benchmark, same model, same server, same limits.",
+  const root = "../".repeat(b.path.split("/").filter(Boolean).length);
+  emit(`${b.path}index.html`, layout({
+    title: b.title, root, active: "benchmarks", site, path: b.path, desc: b.desc,
     body: `<style>${css.replace(/^body\{margin:0\}$/m, "")}</style>\n<div class="bench">${inline}</div>`,
   }));
 }

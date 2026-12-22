@@ -58,6 +58,19 @@ The numbers on [parmanu.dev/benchmarks](https://parmanu.dev/benchmarks/) come fr
 - the run directories or the judged results,
 - runs on both the dev split and the held-out split when it is a harness change.
 
+The whole-app benchmarks (Prompt-Vault) are graded by hand, not by `anu eval`. A change to those numbers must include the Prompt-Vault commit, the model file and server settings, each harness's version and settings, the built app folders, and a note per task on what was tried in the browser and what broke.
+
+Every benchmark page uses several chart types, like the [polyglot page](https://parmanu.dev/benchmarks/polyglot/). A page with only one kind of chart isn't finished. Each page has at least:
+
+- a headline: the main number with what it is compared against
+- grouped bars comparing the harnesses
+- a per-task view, such as a heatmap or tiles
+- a cost view: score against time, or against tokens
+- an outcome view, such as segmented bars of how the results split
+- the full results table
+
+Every chart has hover tooltips and a legend, works in light and dark themes, and says in its note what it leaves out.
+
 Numbers are never edited by hand.
 
 ## AI-assisted contributions
