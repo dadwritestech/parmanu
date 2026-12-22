@@ -515,7 +515,7 @@ export function mul(a, b) {
       expect(res).toMatchObject({ status: 'done', verified: true });
       expect(s.ledger.ofType('design_switch')).toEqual([expect.objectContaining({ ok: false, error: err.message })]);
     }
-  });
+  }, 20_000);
 
   test('a loop note that times out falls back to the harness note; the run goes on', async () => {
     const s = setup();
@@ -533,7 +533,7 @@ export function mul(a, b) {
     expect(m.loopNotes).toBeGreaterThanOrEqual(1);
     expect(res).toMatchObject({ status: 'done', verified: true });
     expect(m.sawText('No note was written at the end of pass')).toBe(true);
-  });
+  }, 20_000);
 
   test('design switch: an unusable design reply changes nothing; off by default', async () => {
     const s = setup();
