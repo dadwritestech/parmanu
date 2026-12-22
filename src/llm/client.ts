@@ -180,7 +180,9 @@ export class OpenAIClient implements LLM {
           headers: { 'content-type': 'application/json', ...this.o.headers, ...(this.o.apiKey ? { authorization: `Bearer ${this.o.apiKey}` } : {}) },
           body: JSON.stringify(this.onDelta ? { ...body, stream: true, stream_options: { include_usage: true } } : body),
           signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(limit)]) : AbortSignal.timeout(limit),
-        });
+          // Bun drops a response after 300 s of silence by default; a long non-streamed reply is silent until done.
+          timeout: false,
+        } as RequestInit);
         if (res.ok) return this.onDelta ? await readStream(res, this.onDelta) : await res.json();
         lastErr = `HTTP ${res.status}`;
         if (res.status < 500 && res.status !== 408 && res.status !== 429) {

@@ -131,7 +131,9 @@ export class AnthropicClient implements LLM {
           },
           body: JSON.stringify(body),
           signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(limit)]) : AbortSignal.timeout(limit),
-        });
+          // Bun drops a response after 300 s of silence by default; a long non-streamed reply is silent until done.
+          timeout: false,
+        } as RequestInit);
         if (res.ok) return body.stream ? await this.readStream(res) : await res.json();
         lastErr = `HTTP ${res.status}`;
         const retryable = res.status === 408 || res.status === 429 || res.status >= 500;
