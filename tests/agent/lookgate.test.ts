@@ -91,6 +91,20 @@ describe('page check gate', () => {
     expect((await run([['write', { path: 'a.py', content: 'x=1\n' }], finish], [seen()])).walks).toBe(0);
     expect((await run([write(PAGE), finish], [seen()], { wallMs: 60_000 })).walks).toBe(0);
   });
+  test('a run whose check keeps failing is shown its page after four failures, twice at most', async () => {
+    const edits = Array.from({ length: 30 }, (_, i): [string, Record<string, unknown>] => ['edit', { path: 'index.html', old: '</button>', new: `${i}</button>` }]);
+    const r = await run([write(PAGE), ['set_check', { cmd: 'node -e "process.exit(1)"' }], ...edits], Array(9).fill(seen({ hard: ['Uncaught error: x is undefined'] })), { maxTurns: 16, loop: { checks: 3, tokens: 14_000 } });
+    expect(r.walks).toBe(2);
+    const sentIn = (text: string) => r.m.sent.filter((q) => q.messages.some((m) => m.content.includes(text))).length;
+    expect(sentIn('the check keeps failing')).toBeGreaterThan(1);
+    // A fresh pass clears the conversation; what was wrong in the browser goes along in the harness's facts.
+    expect(r.ledger.ofType('loop_pass').length).toBeGreaterThan(1);
+    const last = r.m.sent.at(-1)!.messages.map((m) => m.content).join('\n');
+    expect(last).toContain('Wrong in the real browser at the last page check');
+    expect(last).toContain('x is undefined');
+    expect(r.ledger.ofType('look').map((l) => l.round)).toEqual(['stuck', 'stuck']);
+    expect(r.res.status).toBe('failed');
+  });
   test('ANU_LOOK=0 turns it off', () => {
     expect(lookFromEnv({ ANU_LOOK: '0' })).toBeUndefined();
     expect(lookFromEnv({})).toBeFunction();

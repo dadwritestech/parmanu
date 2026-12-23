@@ -13,6 +13,9 @@ export type Look = (file: string, budgetMs: number) => Promise<LookResult | null
 
 /** Looks per run: the first is always reported, later ones only when something is still wrong. */
 export const MAX_LOOKS = 3;
+/** Failed checks before a run that has not finished is shown its page, and how often that happens. */
+export const STUCK_FAILS = 4;
+export const MAX_STUCK_LOOKS = 2;
 /** With less time than this left there is no time to act on what the walk finds. */
 export const LOOK_MIN_LEFT_MS = 90_000;
 const REPORT_CHARS = 4_500;
@@ -92,15 +95,24 @@ export function clipReport(report: string): string {
   return out.join('\n');
 }
 
-export function lookMessage(page: string, r: LookResult, round: number): string {
+/** What a look found wrong, one sentence each. */
+export function wrongAt(r: Pick<LookResult, 'hard' | 'dead'>): string[] {
+  return [...r.hard, ...r.dead.map((d) => (d.includes(':') ? d : `${d}: clicked, and nothing visible changed`))];
+}
+
+export function lookMessage(page: string, r: LookResult, round: number | 'stuck'): string {
+  if (round === 'stuck')
+    return `PAGE CHECK: the check keeps failing, so parmanu opened ${page} in a real browser and used each control once, on a fresh page each time. This is what really happened:
+${clipReport(r.report)}
+
+Fix uncaught errors first, at the line they name. Then look for the line above that explains why the check fails.`;
   if (round === 1)
     return `PAGE CHECK before finishing. parmanu opened ${page} in a real browser and used each control once, on a fresh page each time. This is what a person would have seen:
 ${clipReport(r.report)}
 
 Compare every line with the task. An uncaught error, a control that changes nothing, a Pause that does not stop, bars that do not move or a value that is lost is a bug even when your tests pass. Some lines are fine as they are (Undo with nothing to undo). Fix the code for each line that does not match the task.`;
-  const wrong = [...r.hard, ...r.dead.map((d) => (d.includes(':') ? d : `${d}: clicked, and nothing visible changed`))];
   return `PAGE CHECK again: parmanu opened ${page} after your changes. Still wrong:
-${clipReport(wrong.map((x) => `- ${x}`).join('\n'))}
+${clipReport(wrongAt(r).map((x) => `- ${x}`).join('\n'))}
 Fix the code, then finish. If one of these is right for this task, say why in one sentence and call finish.`;
 }
 

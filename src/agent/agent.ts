@@ -44,7 +44,7 @@ import { DESIGN, DESIGN_SYSTEM, type DesignOpts, Designer, designFromEnv, BUG_NO
 import { BASELINE, FINISH, SET_CHECK } from './tools';
 import { tamperHits } from '../gates/gates';
 import { type Budget, budgetFor } from './window';
-import { type Look, LOOK_MIN_LEFT_MS, lookMessage, MAX_LOOKS, pageState, pageToLookAt, worthSending } from './lookgate';
+import { clipReport, type Look, LOOK_MIN_LEFT_MS, lookMessage, MAX_LOOKS, MAX_STUCK_LOOKS, STUCK_FAILS, pageState, pageToLookAt, worthSending, wrongAt } from './lookgate';
 
 export interface AgentDeps {
   root: string;
@@ -190,6 +190,9 @@ interface State {
   /** Page walks so far, and the state of the page's files the last one saw. */
   looks: number;
   lookedAt: string;
+  /** Failed checks since the last look, and looks taken because of them: a run that never passes is shown the page too. */
+  failsUnseen: number;
+  stuckLooks: number;
   deep: boolean;
   lastEditFailed: boolean;
   noCall: number;
@@ -250,6 +253,8 @@ const persisted = (a: State) => ({
   audit: a.audit,
   looks: a.looks,
   lookedAt: a.lookedAt,
+  failsUnseen: a.failsUnseen,
+  stuckLooks: a.stuckLooks,
   checkTurn: a.checkTurn,
   fixTurn: a.fixTurn,
   sent: a.sent,
@@ -358,6 +363,8 @@ function newState(deps: AgentDeps, session: Session, task: string, base: string)
     audit: null,
     looks: 0,
     lookedAt: '',
+    failsUnseen: 0,
+    stuckLooks: 0,
     deep: true,
     lastEditFailed: false,
     noCall: 0,
@@ -458,6 +465,8 @@ function restoreState(a: State, st: Persisted): void {
   a.audit = st.audit ?? null;
   a.looks = st.looks ?? 0;
   a.lookedAt = st.lookedAt ?? '';
+  a.failsUnseen = st.failsUnseen ?? 0;
+  a.stuckLooks = st.stuckLooks ?? 0;
   a.checkTurn = st.checkTurn ?? null;
   a.fixTurn = st.fixTurn ?? null;
   a.sent = st.sent ?? [];
@@ -503,6 +512,8 @@ export async function continueAgent(deps: AgentDeps, message: string, images?: I
   a.audit = null;
   a.looks = 0;
   a.lookedAt = '';
+  a.failsUnseen = 0;
+  a.stuckLooks = 0;
   deps.ledger.append('user_message', { text: message });
   deps.ledger.append('run_start', { task: message, model: deps.profile.model, base, window: deps.window, mode: 'continue' });
   session.push({ role: 'user', content: message, ...(images?.length ? { images } : {}) });
@@ -574,11 +585,12 @@ function specAuditBlocks(a: State): string | null {
 }
 
 /**
- * The page walk gate, at the same points as the spec audit. Returns what to send back, or null when there is no page,
- * no browser, no time, nothing changed since the last look, or nothing left to say. The walk can fail; the run cannot
- * fail because of it.
+ * The page walk gate, at the same points as the spec audit, and in the middle of a run whose check keeps failing
+ * (stuck): the 9B spent 150 turns on a sort whose Reset threw, and never saw the error. Returns what to send back, or
+ * null when there is no page, no browser, no time, nothing changed since the last look, or nothing left to say. The
+ * walk can fail; the run cannot fail because of it.
  */
-async function lookBlocks(a: State): Promise<string | null> {
+async function lookBlocks(a: State, stuck = false): Promise<string | null> {
   const { deps } = a;
   if (!deps.look || deps.chat || a.looks >= MAX_LOOKS) return null;
   const left = a.deadline - Date.now();
@@ -595,16 +607,21 @@ async function lookBlocks(a: State): Promise<string | null> {
       deps.ledger.append('look_skipped', { turn: a.turn, reason: 'no browser found' });
       return null;
     }
-    a.looks++;
+    // A look at a stuck run is not one of the looks at a finished one: those still get the whole report.
+    if (stuck) a.stuckLooks++;
+    else a.looks++;
     a.lookedAt = now;
-    const send = worthSending(r, a.looks);
-    deps.ledger.append('look', { turn: a.turn, round: a.looks, page, ms: r.ms, controls: r.controls, hard: r.hard, dead: r.dead, sent: send, report: r.report });
+    a.failsUnseen = 0;
+    const send = stuck ? Boolean(r.report) : worthSending(r, a.looks);
+    deps.ledger.append('look', { turn: a.turn, round: stuck ? 'stuck' : a.looks, page, ms: r.ms, controls: r.controls, hard: r.hard, dead: r.dead, sent: send, report: r.report });
     if (!send) return null;
     a.idle = 0;
     a.deep = true;
-    return lookMessage(page, r, a.looks);
+    return lookMessage(page, r, stuck ? 'stuck' : a.looks);
   } catch (e) {
-    a.looks++;
+    if (stuck) a.stuckLooks++;
+    else a.looks++;
+    a.failsUnseen = 0;
     deps.ledger.append('look_skipped', { turn: a.turn, reason: (e as Error).message });
     return null;
   }
@@ -988,6 +1005,9 @@ function harnessFacts(a: State): string {
   const stat = git(a.deps.root, ['diff', '--stat', a.base]).out.trim();
   const notes = a.deps.ledger.ofType('note').map((r) => `- ${String(r.text)}`);
   const plan = a.deps.ledger.ofType('plan').at(-1)?.items as Array<{ step: string; done: boolean }> | undefined;
+  // A fresh pass or a compaction must not forget what the browser showed.
+  const seen = a.looks + a.stuckLooks > 0 ? a.deps.ledger.ofType('look').at(-1) : undefined;
+  const look = seen && wrongAt(seen as unknown as { hard: string[]; dead: string[] });
   const check = a.check
     ? `\`${a.check}\`; latest result: ${a.lastCheck ? `exit ${a.lastCheck.code}` : 'not run'}`
     : 'none registered yet';
@@ -999,6 +1019,7 @@ function harnessFacts(a: State): string {
     `- Check: ${check}`,
     `- Check passed with the current changes: ${a.green ? `yes, first at turn ${a.greenTurn}` : 'not yet'}`,
     notes.length ? `- Notes you saved:\n${notes.join('\n')}` : '',
+    look?.length ? `- Wrong in the real browser at the last page check (turn ${seen!.turn}; you may have fixed some since):\n${clipReport(look.map((x) => `- ${x}`).join('\n'))}` : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -1536,6 +1557,7 @@ async function loop(a: State): Promise<RunResult> {
       const run = await runCheck(a);
       checkFailed = run.code !== 0;
       a.looper?.onCheck(checkFailed);
+      a.failsUnseen = checkFailed ? a.failsUnseen + 1 : 0;
       a.restarter?.onCheck(checkFailed, a.lastScore);
       a.designer?.onCheck(checkFailed, a.lastScore, a.lastCount);
       let note = `\n\nCheck \`${a.check}\` after this change: exit ${run.code}${run.code === 0 ? ' (passes)' : ''}\n${shown(run, 2500)}`;
@@ -1610,6 +1632,10 @@ async function loop(a: State): Promise<RunResult> {
     if (restart) await restartPass(a);
     const thrash = restart || switched ? null : thrashNote(a);
     if (thrash) session.push({ role: 'user', content: thrash });
+    if (a.failsUnseen >= STUCK_FAILS && a.stuckLooks < MAX_STUCK_LOOKS) {
+      const look = await lookBlocks(a, true);
+      if (look) session.push({ role: 'user', content: look });
+    }
     // A pass ends only on a plain failed-check turn: a harness note pushed this turn would be lost in the reset.
     const quiet = !restart && !switched && !looped && session.messages.length === afterTools;
     if (quiet && a.looper?.due({ tokens: session.tokens(), checkFailedThisTurn: checkFailed, lastEditFailed: a.lastEditFailed, green: Boolean(a.green) })) {
