@@ -44,6 +44,7 @@ import { DESIGN, DESIGN_SYSTEM, type DesignOpts, Designer, designFromEnv, BUG_NO
 import { BASELINE, FINISH, SET_CHECK } from './tools';
 import { tamperHits } from '../gates/gates';
 import { type Budget, budgetFor } from './window';
+import { type Look, LOOK_MIN_LEFT_MS, lookMessage, MAX_LOOKS, pageState, pageToLookAt, worthSending } from './lookgate';
 
 export interface AgentDeps {
   root: string;
@@ -103,6 +104,11 @@ export interface AgentDeps {
    * task into a test of the end state, and pass it. Undefined is off; the runtime sets it from ANU_SPEC_AUDIT (on).
    */
   specAudit?: boolean;
+  /**
+   * The page walk (lookgate.ts): when the run built a web page, open it in a real browser, use every control, and
+   * send the model back with what happened. Undefined is off; the runtime sets it from ANU_LOOK (on).
+   */
+  look?: Look;
   /** Sees every record written to the session file (the chat transcript). Read-only. */
   observe?: (r: SessionRecord) => void;
   /** Chat: more tools (docs, skill) offered after the built-in ones. Undefined in runs and evals. */
@@ -181,6 +187,9 @@ interface State {
   ratchetWarned: boolean;
   /** The spec audit: null before it is sent, then the hash of each changed file at that point, then 'done'. */
   audit: Record<string, string> | 'done' | null;
+  /** Page walks so far, and the state of the page's files the last one saw. */
+  looks: number;
+  lookedAt: string;
   deep: boolean;
   lastEditFailed: boolean;
   noCall: number;
@@ -239,6 +248,8 @@ const persisted = (a: State) => ({
   ratchet: a.ratchet,
   ratchetWarned: a.ratchetWarned,
   audit: a.audit,
+  looks: a.looks,
+  lookedAt: a.lookedAt,
   checkTurn: a.checkTurn,
   fixTurn: a.fixTurn,
   sent: a.sent,
@@ -345,6 +356,8 @@ function newState(deps: AgentDeps, session: Session, task: string, base: string)
     ratchet: [],
     ratchetWarned: false,
     audit: null,
+    looks: 0,
+    lookedAt: '',
     deep: true,
     lastEditFailed: false,
     noCall: 0,
@@ -443,6 +456,8 @@ function restoreState(a: State, st: Persisted): void {
   a.ratchet = st.ratchet ?? [];
   a.ratchetWarned = st.ratchetWarned ?? false;
   a.audit = st.audit ?? null;
+  a.looks = st.looks ?? 0;
+  a.lookedAt = st.lookedAt ?? '';
   a.checkTurn = st.checkTurn ?? null;
   a.fixTurn = st.fixTurn ?? null;
   a.sent = st.sent ?? [];
@@ -486,6 +501,8 @@ export async function continueAgent(deps: AgentDeps, message: string, images?: I
   a.nudged = false;
   a.finishRejected = false;
   a.audit = null;
+  a.looks = 0;
+  a.lookedAt = '';
   deps.ledger.append('user_message', { text: message });
   deps.ledger.append('run_start', { task: message, model: deps.profile.model, base, window: deps.window, mode: 'continue' });
   session.push({ role: 'user', content: message, ...(images?.length ? { images } : {}) });
@@ -554,6 +571,50 @@ function specAuditBlocks(a: State): string | null {
   a.deep = true;
   a.deps.ledger.append('spec_audit', { turn: a.turn, checked: Boolean(a.check) });
   return SPEC_AUDIT(Boolean(a.check));
+}
+
+/**
+ * The page walk gate, at the same points as the spec audit. Returns what to send back, or null when there is no page,
+ * no browser, no time, nothing changed since the last look, or nothing left to say. The walk can fail; the run cannot
+ * fail because of it.
+ */
+async function lookBlocks(a: State): Promise<string | null> {
+  const { deps } = a;
+  if (!deps.look || deps.chat || a.looks >= MAX_LOOKS) return null;
+  const left = a.deadline - Date.now();
+  if (left < LOOK_MIN_LEFT_MS) return null;
+  const changed = changedFiles(deps.root, a.base);
+  const page = pageToLookAt(deps.root, changed);
+  if (!page) return null;
+  const now = pageState(deps.root, changed);
+  if (now === a.lookedAt) return null;
+  try {
+    const r = await deps.look(join(deps.root, page), Math.min(75_000, left / 3));
+    if (!r) {
+      a.looks = MAX_LOOKS;
+      deps.ledger.append('look_skipped', { turn: a.turn, reason: 'no browser found' });
+      return null;
+    }
+    a.looks++;
+    a.lookedAt = now;
+    const send = worthSending(r, a.looks);
+    deps.ledger.append('look', { turn: a.turn, round: a.looks, page, ms: r.ms, controls: r.controls, hard: r.hard, dead: r.dead, sent: send, report: r.report });
+    if (!send) return null;
+    a.idle = 0;
+    a.deep = true;
+    return lookMessage(page, r, a.looks);
+  } catch (e) {
+    a.looks++;
+    deps.ledger.append('look_skipped', { turn: a.turn, reason: (e as Error).message });
+    return null;
+  }
+}
+
+/** Everything that may send a run back when it would end done: what the page really does, then the spec audit. */
+async function endBlocks(a: State): Promise<string | null> {
+  const look = await lookBlocks(a);
+  const audit = specAuditBlocks(a);
+  return [look, audit].filter(Boolean).join('\n\n') || null;
 }
 
 export const OUTPUT_CUT = (cap: number, next: number) =>
@@ -1281,8 +1342,8 @@ Fix the code so they pass, then call finish again.`,
   }
   if (a.finishRejected) return { done: true, out: summary };
   if (!a.check) {
-    const audit = specAuditBlocks(a);
-    return audit ? { done: false, out: audit } : { done: true, out: summary };
+    const back = await endBlocks(a);
+    return back ? { done: false, out: back } : { done: true, out: summary };
   }
   const run = a.lastCheck && a.lastCheck.diff === diffNow(a) ? a.lastCheck : await runCheck(a);
   if (run.code === 0) {
@@ -1301,8 +1362,8 @@ Fix the code so they pass, then call finish again.`,
         };
       }
     }
-    const audit = specAuditBlocks(a);
-    if (audit) return { done: false, out: audit };
+    const back = await endBlocks(a);
+    if (back) return { done: false, out: back };
     return { done: true, out: summary };
   }
   a.finishRejected = true;
@@ -1406,7 +1467,7 @@ async function loop(a: State): Promise<RunResult> {
       }
       // A plain answer once the check passes is the model saying it is done.
       if (a.green && a.lastCheck?.code === 0 && a.lastCheck.diff === diffNow(a)) {
-        const blocked = (await projectBlocksEnd(a)) ?? specAuditBlocks(a);
+        const blocked = (await projectBlocksEnd(a)) ?? (await endBlocks(a));
         if (!blocked) {
           if (deps.chat && !r.content.trim() && a.noCall < 2) {
             session.push({ role: 'user', content: CHAT_SAY_IT });
@@ -1511,7 +1572,7 @@ async function loop(a: State): Promise<RunResult> {
       if (diffAfter !== diffBefore || diffAfter !== a.lastCheck.diff || sawFailure) a.idle = 0;
       else if (!triedSource) a.idle++;
       if (a.idle >= doneAfter + 2) {
-        const blocked = (await projectBlocksEnd(a)) ?? specAuditBlocks(a);
+        const blocked = (await projectBlocksEnd(a)) ?? (await endBlocks(a));
         if (!blocked) return end(a, 'Ended by the harness: the check passed and the work had stopped changing.', 'idle');
         session.push({ role: 'user', content: blocked });
       } else if (a.idle >= doneAfter && !a.nudged) {

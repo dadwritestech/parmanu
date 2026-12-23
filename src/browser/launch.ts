@@ -77,7 +77,7 @@ export function findBrowser(
 }
 
 /** The command-line arguments for a launch. */
-export function launchArgs(profileDir: string, visible: boolean): string[] {
+export function launchArgs(profileDir: string, visible: boolean, extra: string[] = []): string[] {
   const args: string[] = [
     `--user-data-dir=${profileDir}`,
     '--remote-debugging-port=0',
@@ -85,6 +85,7 @@ export function launchArgs(profileDir: string, visible: boolean): string[] {
     '--no-default-browser-check',
   ];
   if (!visible) args.push('--headless=new');
+  args.push(...extra);
   args.push('about:blank');
   return args;
 }
@@ -128,6 +129,8 @@ export function launchBrowser(o: {
   profileDir: string;
   visible?: boolean;
   timeoutMs?: number;
+  /** More command-line switches. */
+  args?: string[];
 }): Promise<Launched> {
   return new Promise((resolve, reject) => {
     const { bin, profileDir, visible = false, timeoutMs = 15_000 } = o;
@@ -139,7 +142,7 @@ export function launchBrowser(o: {
       // may not exist
     }
 
-    const proc = spawn(bin, launchArgs(profileDir, visible), { stdio: 'ignore' });
+    const proc = spawn(bin, launchArgs(profileDir, visible, o.args), { stdio: 'ignore' });
 
     const onExit = (): void => {
       clearTimeout(timer);
