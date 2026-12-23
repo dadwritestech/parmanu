@@ -160,8 +160,8 @@ class Tab {
   call<T>(fn: string, args: unknown[] = [], ms?: number): Promise<T> {
     return this.run<T>(`__look.${fn}(${args.map((x) => JSON.stringify(x)).join(',')})`, ms);
   }
-  watch(maxMs: number): Promise<Watched & { any: boolean }> {
-    return this.call('watch', [maxMs, QUIET], maxMs + 8_000);
+  watch(maxMs: number, idle = false): Promise<Watched & { any: boolean }> {
+    return this.call('watch', [maxMs, QUIET, idle], maxMs + 8_000);
   }
 
   async mouse(type: string, x: number, y: number, buttons = 0): Promise<void> {
@@ -187,15 +187,22 @@ interface Used {
   notes: string[];
 }
 
+/** What the page changes by itself: all of it, and the part that only counts (a clock), whose format is still watched. */
+interface Own {
+  sels: string[];
+  ticks: string[];
+}
+const NOTHING: Own = { sels: [], ticks: [] };
+
 /** Uses one control and watches the page until it stops changing. */
-async function use(tab: Tab, c: Control, watchMs: number, ignore: string[], typed = TYPED): Promise<Used> {
+async function use(tab: Tab, c: Control, watchMs: number, ignore: Own, typed = TYPED): Promise<Used> {
   const at = await tab.call<{ x: number; y: number; w: number; h: number; off: boolean; covered: string } | null>('at', [c.sel]);
   if (!at) return { skip: 'gone', did: '', notes: [] };
   if (at.off) return { skip: 'disabled', did: '', notes: [] };
   // Hover first: what the page does on hover is not what the click does.
   await tab.mouse('mouseMoved', at.x, at.y);
   await sleep(SETTLE);
-  await tab.call('mark', [c.sel, ignore]);
+  await tab.call('mark', [c.sel, ignore.sels, ignore.ticks]);
   const seen = tab.notes.length;
   let did = 'clicked';
   let covered = '';
@@ -366,8 +373,8 @@ async function walk(cdp: Cdp, o: LookOpts, t0: number, stopAt: number, watchMs: 
   const first = await onPage<First>('while nothing was being used', async (t) => {
     const page = await t.call<First['page']>('page');
     const controls = await t.call<Control[]>('controls');
-    await t.call('mark', [null, []]);
-    const idle = await t.watch(2_600);
+    await t.call('mark', [null, [], []]);
+    const idle = await t.watch(2_600, true);
     return { page, controls, idle, notes: t.notes };
   });
   const lines: string[] = [];
@@ -384,7 +391,7 @@ async function walk(cdp: Cdp, o: LookOpts, t0: number, stopAt: number, watchMs: 
   if (first.page.wide > 4) lines.push(`- The page is ${first.page.wide} px wider than a 1280 px window, so it scrolls sideways`);
   const ownMotion = first.idle.any && first.idle.still;
   // What the page changes by itself is not the work of the control being tried.
-  const ignore = ownMotion ? first.idle.change.sels : [];
+  const ignore: Own = ownMotion ? first.idle.change : NOTHING;
   if (ownMotion) lines.push(`- With nothing clicked it keeps changing by itself: ${describeChange(first.idle.change).join('; ') || 'its picture'}`);
 
   const max = o.maxControls ?? 16;
@@ -445,7 +452,7 @@ async function walk(cdp: Cdp, o: LookOpts, t0: number, stopAt: number, watchMs: 
         await use(t, s, 700, ignore);
       }
       const label = await t.call<Control[]>('controls').then((cs) => cs.find((c) => c.sel === x.sel)?.label ?? x.label);
-      const u = await use(t, x, 3_500, s ? ignore : []);
+      const u = await use(t, x, 3_500, s ? ignore : NOTHING);
       if (u.skip) return { u, label };
       if (u.w!.still || !s) return { u, label };
       // It stopped. Going on: the first button when it can be used, else the same one again.
@@ -495,6 +502,8 @@ async function walk(cdp: Cdp, o: LookOpts, t0: number, stopAt: number, watchMs: 
       out.push(`${u.did}: ${sentence(u)}${c.chosen && inert(u) ? ' (it was already the chosen one)' : ''}`);
       const b = barsLine(u.w!);
       if (b && (u.w!.lastMs > 900 || u.w!.still)) out.push(b);
+      // A sort that is over between two pictures showed nobody how it sorts.
+      else if (b && /sort|start|play|run\b|visuali/i.test(c.label) && u.w!.bars!.before.join() !== u.w!.bars!.after.join()) out.push(`${b}. This happened in one step: nothing in between was visible`);
     }
     const f = filled.get(c);
     const same = f && u?.w && describeChange(f.w!.change).join() === describeChange(u.w.change).join() && f.notes.join() === u.notes.join();

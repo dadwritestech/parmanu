@@ -20,6 +20,8 @@ const PAGES: Record<string, string> = {
   noPause: `<p id="n">0</p><button onclick="setInterval(()=>n.textContent=+n.textContent+1,100)">Start</button><button onclick="window.paused=true">Pause</button>`,
   pause: `<p id="n">0</p><button onclick="window.t=setInterval(()=>n.textContent=+n.textContent+1,100)">Start</button><button onclick="clearInterval(window.t)">Pause</button>`,
   clock: `<p id="c"></p><script>setInterval(()=>c.textContent=Date.now(),200)</script><button>Theme</button>`,
+  format: `<p id="c"></p><script>let h12=false;const T=()=>{const d=new Date();c.textContent=(h12?d.getHours()%12||12:d.getHours())+':'+d.getMinutes()+':'+d.getSeconds()+(h12?' PM':'')};setInterval(T,1000);T()</script><button onclick="h12=!h12">12-hour</button><button>Theme</button>`,
+  words: `<p id="c">up</p><script>let k=0;setInterval(()=>c.textContent=['up','down','left'][++k%3],170)</script><button>Theme</button>`,
   nan: `<p id="o">1</p><button onclick="o.textContent='Total: '+(undefined*2)">Sum</button>`,
   blank: `<div id="app"></div>`,
   freezes: `<p>Hi</p><button onclick="for(;;);">Go</button>`,
@@ -78,6 +80,15 @@ describe.skipIf(!bin)('the page walk (a real headless browser)', () => {
   test('what a page changes by itself is not credited to a button', () => {
     expect(got.clock!.report).toMatch(/keeps changing by itself/);
     expect(got.clock!.dead).toEqual(['button "Theme"']);
+  });
+  test('a new format of a ticking clock is the work of the button; its next second is not', () => {
+    expect(got.format!.dead).toEqual(['button "Theme"']);
+    expect(got.format!.report).toMatch(/button "12-hour": clicked: text changed: .* PM"/);
+    expect(got.words!.dead).toEqual(['button "Theme"']);
+  });
+  test('a sort that is over at once is said to have shown nothing on the way', () => {
+    expect(got.sorts!.report).toMatch(/button "Sort".*in ascending order.*in one step/);
+    expect(got.sorts!.report).not.toMatch(/button "Flip".*in one step/);
   });
   test('NaN on screen, a blank page and a frozen page are hard', () => {
     expect(got.nan!.hard.join()).toMatch(/shows "Total: NaN", after using button "Sum"/);

@@ -21,9 +21,9 @@ export const LOOK_MIN_LEFT_MS = 90_000;
 const REPORT_CHARS = 4_500;
 const LINE_CHARS = 700;
 
-/** ANU_LOOK=0 turns the page walk off. */
+/** ANU_LOOK=1 turns the page walk on. */
 export function lookFromEnv(env: Env): Look | undefined {
-  if (env.ANU_LOOK === '0') return undefined;
+  if (env.ANU_LOOK !== '1') return undefined;
   return async (file, budgetMs) => {
     // Loaded here so that a run without a page never pays for the browser code.
     const { findBrowser } = await import('../browser/launch');

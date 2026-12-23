@@ -60,7 +60,7 @@ export async function buildAgentDeps(s: AgentSetup): Promise<{ deps: AgentDeps; 
     think: thinkFromEnv(env),
     // The spec audit is on for every real run; ANU_SPEC_AUDIT=0 (e.g. a larger model handing over a specified task) turns it off.
     specAudit: specAuditFromEnv(env),
-    // A run that built a web page has it opened and used in a real browser before it may end; ANU_LOOK=0 turns it off.
+    // A run that built a web page has it opened and used in a real browser before it may end; ANU_LOOK=1 turns it on.
     look: lookFromEnv(env),
     window: win.tokens,
     sessionPath: join(base.root, '.anu', 'runs', s.runId, 'session.jsonl'),

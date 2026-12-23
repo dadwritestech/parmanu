@@ -106,7 +106,7 @@ export interface AgentDeps {
   specAudit?: boolean;
   /**
    * The page walk (lookgate.ts): when the run built a web page, open it in a real browser, use every control, and
-   * send the model back with what happened. Undefined is off; the runtime sets it from ANU_LOOK (on).
+   * send the model back with what happened. Undefined is off; the runtime sets it from ANU_LOOK (off).
    */
   look?: Look;
   /** Sees every record written to the session file (the chat transcript). Read-only. */
@@ -622,6 +622,32 @@ async function lookBlocks(a: State, stuck = false): Promise<string | null> {
     if (stuck) a.stuckLooks++;
     else a.looks++;
     a.failsUnseen = 0;
+    deps.ledger.append('look_skipped', { turn: a.turn, reason: (e as Error).message });
+    return null;
+  }
+}
+
+/**
+ * What the browser still finds wrong with the page as it is handed in. A page changed since the last look is looked at
+ * once more, for the verdict only. Null when no look was taken, or the page changed and there is no time left.
+ */
+async function lookVerdict(a: State, verified: boolean): Promise<{ hard: string[]; dead: string[] } | null> {
+  const { deps } = a;
+  if (!deps.look || deps.chat || a.looks + a.stuckLooks === 0) return null;
+  const changed = changedFiles(deps.root, a.base);
+  const page = pageToLookAt(deps.root, changed);
+  if (!page) return null;
+  const last = deps.ledger.ofType('look').at(-1) as unknown as { hard: string[]; dead: string[] } | undefined;
+  if (pageState(deps.root, changed) === a.lookedAt) return last ?? null;
+  // A run that failed its check has failed already; another look would only cost time.
+  const left = a.deadline - Date.now();
+  if (!verified || left < LOOK_MIN_LEFT_MS / 2) return null;
+  try {
+    const r = await deps.look(join(deps.root, page), Math.min(75_000, left - 10_000));
+    if (!r) return null;
+    deps.ledger.append('look', { turn: a.turn, round: 'end', page, ms: r.ms, controls: r.controls, hard: r.hard, dead: r.dead, sent: false, report: r.report });
+    return r;
+  } catch (e) {
     deps.ledger.append('look_skipped', { turn: a.turn, reason: (e as Error).message });
     return null;
   }
@@ -1335,6 +1361,11 @@ async function end(a: State, summary: string, why: 'finish' | 'idle' | 'limit' |
   }
   // The project's own tests outrank the model's check when the project has them.
   if (a.deps.projectVerify) verified = (await projectRun(a)).code === 0;
+  // A passing check of the model's own says little about a page that throws; the project's tests still outrank the walk.
+  const page = await lookVerdict(a, verified);
+  if (page?.hard.length && !a.deps.projectVerify) verified = false;
+  const wrong = page ? wrongAt(page) : [];
+  if (wrong.length) summary = `${summary}\n(Still wrong when the page was opened in a real browser:\n${clipReport(wrong.map((x) => `- ${x}`).join('\n'))})`;
   a.session.setState(persisted(a));
   // With a check, the check decides: a run that changed files but leaves the check failing has failed, whatever the
   // model said in finish. Without one, a change is the only evidence there is.

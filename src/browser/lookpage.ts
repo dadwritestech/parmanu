@@ -40,6 +40,8 @@ export interface Change {
   nowEnabled: string[];
   /** Selectors of every element whose text, look or drawing changed: the page's own motion, when nothing was clicked. */
   sels: string[];
+  /** Those of them where only the digits of the text changed: a clock, a counter. Any other change is not theirs. */
+  ticks: string[];
 }
 
 export interface Bars {
@@ -187,13 +189,16 @@ export const PROBE = String.raw`(() => {
     return m;
   };
 
+  // The text without its numbers: "10:59:59" and "11:00:00" are the same clock, "11:00:00 PM" is another format.
+  const shape = (t) => t.replace(/\d+/g, '#');
+
   // own: the control that was used; its own hover, focus and pressed look says nothing. skip: what moves by itself.
   const diff = (A, B, own, skip) => {
-    const c = { text: [], added: [], addedCount: 0, removed: [], removedCount: 0, reordered: 0, resized: 0, moved: 0, recoloured: 0, values: 0, canvas: 0, nowDisabled: [], nowEnabled: [], sels: [] };
+    const c = { text: [], added: [], addedCount: 0, removed: [], removedCount: 0, reordered: 0, resized: 0, moved: 0, recoloured: 0, values: 0, canvas: 0, nowDisabled: [], nowEnabled: [], sels: [], ticks: [] };
     const texts = new Set(), fresh = [];
     for (const [e, b] of B) {
-      if (skip.has(e)) continue;
       const a = A.get(e);
+      if (skip.has(e) && !(a && ticks.has(e) && shape(a.t) !== shape(b.t))) continue;
       if (!a) { fresh.push([e, b]); continue; }
       let hit = false;
       if (a.t !== b.t) {
@@ -211,7 +216,7 @@ export const PROBE = String.raw`(() => {
         if (a.c !== b.c) { c.recoloured++; hit = true; }
         if (a.w !== b.w || a.h !== b.h || a.x !== b.x || a.y !== b.y) hit = true;
       }
-      if (hit) c.sels.push(selOf(e));
+      if (hit) { const s = selOf(e); c.sels.push(s); if (a.t !== b.t && shape(a.t) === shape(b.t) && a.c === b.c && a.d === b.d) c.ticks.push(s); }
     }
     // Many apps redraw a whole list for one new row. An element that went and came back the same did not change.
     const key = (e, s) => e.tagName + '|' + s.full + '|' + s.c + '|' + s.v + '|' + s.h;
@@ -229,6 +234,7 @@ export const PROBE = String.raw`(() => {
     for (let i = 1; i < was.length; i++) if (was[i] < was[i - 1]) c.reordered++;
     for (const xs of gone.values()) for (const a of xs) { c.removedCount++; if (a.t && c.removed.length < 4 && !c.removed.includes(a.t.slice(0, 60))) c.removed.push(a.t.slice(0, 60)); }
     c.sels = c.sels.slice(0, 400);
+    c.ticks = c.ticks.slice(0, 400);
     c.textCount = c.text.length;
     c.text = c.text.slice(0, 5);
     return c;
@@ -238,8 +244,8 @@ export const PROBE = String.raw`(() => {
   const sign = (S, own, skip) => {
     let h = 5381;
     for (const [e, s] of S) {
-      if (skip.has(e)) continue;
-      const k = e === own ? s.t + s.off : s.t + s.w + ',' + s.h + ',' + s.x + ',' + s.y + s.c + s.v + s.off + s.d;
+      if (skip.has(e) && !ticks.has(e)) continue;
+      const k = skip.has(e) ? shape(s.t) : e === own ? s.t + s.off : s.t + s.w + ',' + s.h + ',' + s.x + ',' + s.y + s.c + s.v + s.off + s.d;
       for (let i = 0; i < k.length; i++) h = ((h * 33) ^ k.charCodeAt(i)) >>> 0;
     }
     return S.size + ':' + h;
@@ -276,7 +282,7 @@ export const PROBE = String.raw`(() => {
     return [...out].slice(0, 4);
   };
 
-  let base = null, own = null, skip = new Set();
+  let base = null, own = null, skip = new Set(), ticks = new Set();
   const tick = (ms) => new Promise((r) => setTimeout(r, ms));
   const native = (e, v) => {
     const p = e.tagName === 'SELECT' ? HTMLSelectElement.prototype : e.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -308,10 +314,12 @@ export const PROBE = String.raw`(() => {
       return { x, y, w: r.width, h: r.height, off: isOff(e), covered: ok ? '' : labelOf(top) || top.tagName.toLowerCase() };
     },
     // Remember the page as it is now; watch() compares with it.
-    mark: (sel, skipSels) => {
+    mark: (sel, skipSels, tickSels) => {
       own = sel ? document.querySelector(sel) : null;
       skip = new Set();
       for (const s of skipSels || []) { try { const e = document.querySelector(s); if (e) skip.add(e); } catch {} }
+      ticks = new Set();
+      for (const s of tickSels || []) { try { const e = document.querySelector(s); if (e) ticks.add(e); } catch {} }
       base = snap();
       return true;
     },
@@ -341,19 +349,30 @@ export const PROBE = String.raw`(() => {
       return [...document.querySelectorAll('input,textarea')].some((e) => visible(e) && String(e.value).includes(t));
     },
     texts: () => clean(document.body.innerText, 4000),
-    watch: async (maxMs, quietMs) => {
+    // idle: nothing was used, so every element that changes on the way is the page's own, even one that ends as it began.
+    watch: async (maxMs, quietMs, idle) => {
+      const seen = new Set(), loose = new Set();
       const t0 = performance.now();
       let prev = sign(base, own, skip), last = 0, steps = 0, S = base;
       for (;;) {
         await tick(100);
+        const before = S;
         S = snap();
+        if (idle) {
+          const d = diff(before, S, null, skip);
+          for (const s of d.sels) { seen.add(s); if (!d.ticks.includes(s)) loose.add(s); }
+        }
         const now = performance.now() - t0;
         const s = sign(S, own, skip);
         if (s !== prev) { last = now; steps++; prev = s; }
         if (now - last > quietMs || now > maxMs) {
           const change = diff(base, S, own, skip);
+          if (idle) {
+            change.sels = [...seen].slice(0, 400);
+            change.ticks = change.sels.filter((s) => !loose.has(s));
+          }
           const b0 = barsIn(base), b1 = barsIn(S);
-          return { lastMs: Math.round(last), still: now - last <= quietMs, watchedMs: Math.round(now), steps, change, any: any(change), bars: b0 && b1 ? { before: b0, after: b1 } : null, junk: junk() };
+          return { lastMs: Math.round(last), still: now - last <= quietMs, watchedMs: Math.round(now), steps, change, any: any(change) || seen.size > 0, bars: b0 && b1 ? { before: b0, after: b1 } : null, junk: junk() };
         }
       }
     },
