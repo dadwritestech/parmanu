@@ -44,6 +44,7 @@ import { DESIGN, DESIGN_SYSTEM, type DesignOpts, Designer, designFromEnv, BUG_NO
 import { BASELINE, FINISH, SET_CHECK } from './tools';
 import { tamperHits } from '../gates/gates';
 import { type Budget, budgetFor } from './window';
+import { errorsAtStart, loadMessage, MAX_LOAD_REFUSALS, newErrors, type PageLoad, refusedMessage, worthRestoring } from './pageload';
 import { clipReport, type Look, LOOK_MIN_LEFT_MS, lookMessage, MAX_LOOKS, MAX_STUCK_LOOKS, STUCK_FAILS, pageState, pageToLookAt, worthSending, wrongAt } from './lookgate';
 
 export interface AgentDeps {
@@ -109,6 +110,11 @@ export interface AgentDeps {
    * send the model back with what happened. Undefined is off; the runtime sets it from ANU_LOOK (off).
    */
   look?: Look;
+  /**
+   * The page-load check (pageload.ts): after an edit, a page that throws while it opens fails the check, whatever the
+   * check's own exit code. Undefined is off; the runtime sets it from ANU_PAGELOAD (on).
+   */
+  pageLoad?: PageLoad;
   /** Sees every record written to the session file (the chat transcript). Read-only. */
   observe?: (r: SessionRecord) => void;
   /** Chat: more tools (docs, skill) offered after the built-in ones. Undefined in runs and evals. */
@@ -231,6 +237,18 @@ interface State {
   callsites: CallSiteTracker | null;
   hang: HangGuard | null;
   why: boolean;
+  /** The page's last load: its state then, its path and the errors this run brought in. */
+  load: { state: string; page: string; errors: string[] } | null;
+  /** Errors a page threw before the run, by page. */
+  loadBefore: Map<string, string[]>;
+  /** No browser here, or it does not start: the load check stays off for the rest of the run. */
+  loadOff: boolean;
+  /** Finish calls refused because the page was broken. */
+  loadRefused: number;
+  /** The last version whose page opened without errors. */
+  loaded: Checkpoint | null;
+  /** Times a finish was sent back because the page is as it was at the last look, which found errors. */
+  sameLook: number;
   /** testScore of the last check run. */
   lastScore: number;
   /** The task message as first sent (x): every pass starts from it, byte for byte. */
@@ -255,6 +273,9 @@ const persisted = (a: State) => ({
   lookedAt: a.lookedAt,
   failsUnseen: a.failsUnseen,
   stuckLooks: a.stuckLooks,
+  loaded: a.loaded,
+  loadRefused: a.loadRefused,
+  sameLook: a.sameLook,
   checkTurn: a.checkTurn,
   fixTurn: a.fixTurn,
   sent: a.sent,
@@ -365,6 +386,12 @@ function newState(deps: AgentDeps, session: Session, task: string, base: string)
     lookedAt: '',
     failsUnseen: 0,
     stuckLooks: 0,
+    load: null,
+    loadBefore: new Map(),
+    loadOff: false,
+    loadRefused: 0,
+    loaded: null,
+    sameLook: 0,
     deep: true,
     lastEditFailed: false,
     noCall: 0,
@@ -467,6 +494,9 @@ function restoreState(a: State, st: Persisted): void {
   a.lookedAt = st.lookedAt ?? '';
   a.failsUnseen = st.failsUnseen ?? 0;
   a.stuckLooks = st.stuckLooks ?? 0;
+  a.loaded = st.loaded ?? null;
+  a.loadRefused = st.loadRefused ?? 0;
+  a.sameLook = st.sameLook ?? 0;
   a.checkTurn = st.checkTurn ?? null;
   a.fixTurn = st.fixTurn ?? null;
   a.sent = st.sent ?? [];
@@ -585,6 +615,43 @@ function specAuditBlocks(a: State): string | null {
 }
 
 /**
+ * The page this run changed and the errors it now throws while loading, or null when there is no such page, no browser,
+ * or nothing wrong. Loaded once per version of the page.
+ */
+async function brokenPage(a: State): Promise<{ page: string; errors: string[] } | null> {
+  const { deps } = a;
+  if (!deps.pageLoad || deps.chat || a.loadOff) return null;
+  const changed = changedFiles(deps.root, a.base);
+  const page = pageToLookAt(deps.root, changed);
+  if (!page) return null;
+  const state = pageState(deps.root, changed);
+  if (a.load?.state !== state || a.load.page !== page) {
+    const t0 = Date.now();
+    try {
+      let errors = await deps.pageLoad(join(deps.root, page));
+      if (!errors) {
+        a.loadOff = true;
+        deps.ledger.append('page_load_skipped', { turn: a.turn, reason: 'no browser found' });
+        return null;
+      }
+      if (errors.length) {
+        if (!a.loadBefore.has(page)) a.loadBefore.set(page, await errorsAtStart(deps.root, a.base, page, deps.pageLoad));
+        errors = newErrors(errors, a.loadBefore.get(page)!);
+      }
+      a.load = { state, page, errors };
+      if (!errors.length) a.loaded = takeCheckpoint(deps.root, a.base);
+      deps.ledger.append('page_load', { turn: a.turn, page, errors, ms: Date.now() - t0 });
+    } catch (e) {
+      // The browser failed, not the page.
+      a.loadOff = true;
+      deps.ledger.append('page_load_skipped', { turn: a.turn, reason: (e as Error).message });
+      return null;
+    }
+  }
+  return a.load.errors.length ? { page, errors: a.load.errors } : null;
+}
+
+/**
  * The page walk gate, at the same points as the spec audit, and in the middle of a run whose check keeps failing
  * (stuck): the 9B spent 150 turns on a sort whose Reset threw, and never saw the error. Returns what to send back, or
  * null when there is no page, no browser, no time, nothing changed since the last look, or nothing left to say. The
@@ -599,7 +666,16 @@ async function lookBlocks(a: State, stuck = false): Promise<string | null> {
   const page = pageToLookAt(deps.root, changed);
   if (!page) return null;
   const now = pageState(deps.root, changed);
-  if (now === a.lookedAt) return null;
+  if (now === a.lookedAt) {
+    // Read, and nothing changed: the 9B ended 24 of 27 repairs right after the report, without one edit.
+    const last = deps.ledger.ofType('look').at(-1) as unknown as { hard?: string[] } | undefined;
+    if (stuck || !last?.hard?.length || a.sameLook >= 2) return null;
+    a.sameLook++;
+    a.idle = 0;
+    a.deep = true;
+    deps.ledger.append('look_unchanged', { turn: a.turn, n: a.sameLook });
+    return `${page} has not changed since the last page check, so these are still wrong:\n${clipReport(last.hard.map((x) => `- ${x}`).join('\n'))}\nReading is not enough: edit the file to fix the first one now.`;
+  }
   try {
     const r = await deps.look(join(deps.root, page), Math.min(75_000, left / 3));
     if (!r) {
@@ -698,7 +774,12 @@ async function projectRun(a: State): Promise<{ code: number; output: string }> {
   const diff = diffNow(a);
   if (a.lastProject?.diff === diff) return a.lastProject;
   const r = await runShell(pipefail(a.deps.projectVerify!), a.deps.root, a.deps.checkTimeoutMs ?? 180_000);
-  a.lastProject = { diff, code: r.timedOut ? 124 : r.code, output: r.output };
+  const broken = await brokenPage(a);
+  a.lastProject = {
+    diff,
+    code: broken ? 1 : r.timedOut ? 124 : r.code,
+    output: broken ? `${r.output}\n\n${loadMessage(broken.page, broken.errors)}` : r.output,
+  };
   a.deps.ledger.append('project_check', { turn: a.turn, code: a.lastProject.code });
   return a.lastProject;
 }
@@ -863,23 +944,28 @@ async function runCheck(a: State): Promise<CheckRun> {
     : tooSlow
       ? `\n\nThis check took ${Math.round(ms / 1000)} s, and it runs after every edit. Make it faster before going on: test only the cases the task is about, with small inputs, or run one test with the project's runner. Then call set_check again.`
       : '';
+  // A page that throws while loading fails the check, whatever the check says: a text search passes on a broken page.
+  const broken = await brokenPage(a);
+  const code = broken ? 1 : r.code;
+  const loadNote = broken ? `\n\n${loadMessage(broken.page, broken.errors)}` : '';
   const count = testCount(r.output);
   const header = outputHeader(r.code, r.output, a.lastCount);
   a.lastCount = count;
-  const score = testScore(r.code, r.output);
+  // Tests that pass on a page nobody can open are no progress: such a version ranks below every one that opens.
+  const score = broken ? 0 : testScore(r.code, r.output);
   a.lastScore = score;
   if (score > a.progress.score) a.progress = { score, turn: a.turn };
   const why = a.why && r.code !== 0 && !r.timedOut ? whyNote(a.deps.root, r.output) : '';
   if (why) a.deps.ledger.append('why', { turn: a.turn, chars: why.length });
-  const run = { code: r.code, output: header + r.output + slow, diff: diffNow(a), why };
+  const run = { code, output: header + r.output + slow + loadNote, diff: diffNow(a), why };
   // Only changed code is ranked: the untouched stub compiles, and restoring it would throw the work away.
-  if (r.code === 0) a.thrash.onPass();
-  else if (changedFiles(a.deps.root, a.base).length) {
+  if (code === 0) a.thrash.onPass();
+  else if (!broken && changedFiles(a.deps.root, a.base).length) {
     a.thrash.onFail(a.turn, r.code, r.output, () => takeCheckpoint(a.deps.root, a.base));
     if (closer(r.code, r.output, a.handin)) a.handin = { cp: takeCheckpoint(a.deps.root, a.base), score: closeness(r.code, r.output), turn: a.turn, output: r.output };
   }
   a.lastCheck = run;
-  a.deps.ledger.append('check', { cmd: a.check, code: r.code, turn: a.turn });
+  a.deps.ledger.append('check', { cmd: a.check, code, turn: a.turn, ...(broken ? { page: broken.errors[0] } : {}) });
   return run;
 }
 
@@ -914,7 +1000,10 @@ const editedTracked = (a: State) => a.ctx.edits.some((e) => e.ok && fileAtRef(a.
  * Whether any file that existed at the start differs from it now, whichever turn or tool changed it. A check that
  * passes while this is false does not show the problem (matplotlib-25311, gn3: green with only a repro script).
  */
-const sourceChanged = (a: State) => git(a.deps.root, ['diff', '--name-only', a.base]).out.trim() !== '';
+const sourceChanged = (a: State) =>
+  git(a.deps.root, ['diff', '--name-only', a.base]).out.trim() !== '' ||
+  // A page built from scratch is all new files, and it is the work itself, not a repro script.
+  pageToLookAt(a.deps.root, changedFiles(a.deps.root, a.base)) !== null;
 
 const NO_SOURCE_CHANGE = (cmd: string) =>
   `The check \`${cmd}\` passes, but no file of the repository differs from the start yet, so it does not show the problem. Make it fail on the original code (assert the expected behaviour), then call set_check again.`;
@@ -1359,6 +1448,15 @@ async function end(a: State, summary: string, why: 'finish' | 'idle' | 'limit' |
       summary = `${summary}\n(Handed in the closest version, from turn ${h.turn}: ${describeRun(h.output)}.)`;
     }
   }
+  let broken = await brokenPage(a);
+  if (broken && a.loaded && worthRestoring(a.loaded, takeCheckpoint(root, a.base))) {
+    // Nothing here ever passed, and the page as it stands does not open: the last version that did is the better answer.
+    restoreCheckpoint(root, a.base, a.loaded);
+    a.deps.ledger.append('restored_loaded', { turn: a.turn, errors: broken.errors });
+    if (a.check) verified = (await runCheck(a)).code === 0;
+    broken = await brokenPage(a);
+    summary = `${summary}\n(The page no longer opened, so the last version that did was put back.)`;
+  }
   // The project's own tests outrank the model's check when the project has them.
   if (a.deps.projectVerify) verified = (await projectRun(a)).code === 0;
   // A passing check of the model's own says little about a page that throws; the project's tests still outrank the walk.
@@ -1366,17 +1464,28 @@ async function end(a: State, summary: string, why: 'finish' | 'idle' | 'limit' |
   if (page?.hard.length && !a.deps.projectVerify) verified = false;
   const wrong = page ? wrongAt(page) : [];
   if (wrong.length) summary = `${summary}\n(Still wrong when the page was opened in a real browser:\n${clipReport(wrong.map((x) => `- ${x}`).join('\n'))})`;
+  if (broken) {
+    verified = false;
+    summary = `${summary}\n(${broken.page} is broken; it throws while loading:\n${broken.errors.slice(0, 3).map((e) => `- ${e}`).join('\n')})`;
+  }
   a.session.setState(persisted(a));
   // With a check, the check decides: a run that changed files but leaves the check failing has failed, whatever the
   // model said in finish. Without one, a change is the only evidence there is.
   const checked = Boolean(a.check || a.deps.projectVerify);
-  const status: RunStatus = verified || (!checked && changedFiles(root, a.base).length) ? 'done' : 'failed';
+  const status: RunStatus = verified || (!checked && !broken && changedFiles(root, a.base).length) ? 'done' : 'failed';
   a.deps.ledger.append('end', { why, verified });
   return result(a, status, verified, summary);
 }
 
 async function tryFinish(a: State, call: ToolCall): Promise<{ done: boolean; out: string }> {
   const summary = String(call.args.summary ?? '').trim() || 'finished';
+  const broken = await brokenPage(a);
+  if (broken && a.loadRefused < MAX_LOAD_REFUSALS) {
+    a.loadRefused++;
+    a.deep = true;
+    a.deps.ledger.append('finish_refused_page', { turn: a.turn, n: a.loadRefused });
+    return { done: false, out: refusedMessage(broken.page, broken.errors) };
+  }
   if (a.deps.projectVerify && !a.projectRejected) {
     const p = await projectRun(a);
     if (p.code !== 0) {
@@ -1603,6 +1712,14 @@ async function loop(a: State): Promise<RunResult> {
       else if (sourceChanged(a)) note += markGreen(a);
       else note += `\n\n${NO_SOURCE_CHANGE(a.check)}`;
       outs.set(lastEditId, `${outs.get(lastEditId)}${note}`);
+    }
+
+    if (lastEditId && !a.check && diffAfter !== diffBefore) {
+      const broken = await brokenPage(a);
+      if (broken) {
+        a.deep = true;
+        outs.set(lastEditId, `${outs.get(lastEditId)}\n\n${loadMessage(broken.page, broken.errors)}`);
+      }
     }
 
     let finished: { done: boolean; out: string } | null = null;

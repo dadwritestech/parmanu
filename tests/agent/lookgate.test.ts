@@ -73,8 +73,8 @@ describe('page check gate', () => {
     expect(r.m.times('Still wrong')).toBe(1);
     expect(r.walks).toBe(3);
   });
-  test('nothing changed since the last look: the finish stands', async () => {
-    const r = await run([write(PAGE), finish, finish], [seen({ hard: ['e'] })]);
+  test('nothing changed since a look without errors: the finish stands', async () => {
+    const r = await run([write(PAGE), finish, finish], [seen({ dead: ['button "Go"'] })]);
     expect(r.walks).toBe(1);
     expect(r.res.status).toBe('done');
   });
@@ -111,7 +111,7 @@ describe('page check gate', () => {
   const passes: [string, Record<string, unknown>] = ['set_check', { cmd: 'node -e "process.exit(0)"' }];
   const bad = seen({ hard: ['Uncaught error: walls, when the page loads'] });
   test('a passing check does not make a page with an uncaught error verified', async () => {
-    const r = await run([write(PAGE), passes, finish, finish], [bad]);
+    const r = await run([write(PAGE), passes, finish, finish, finish, finish], [bad]);
     expect(r.res).toMatchObject({ verified: false, status: 'failed' });
     expect(r.res.summary).toContain('walls');
   });
@@ -123,7 +123,7 @@ describe('page check gate', () => {
     expect(fixed.res.summary).not.toContain('walls');
     expect((await run(steps, [bad, bad, bad, bad])).res.verified).toBe(false);
     expect((await run([write(PAGE), passes, finish, finish], [seen()])).walks).toBe(1);
-  });
+  }, 20_000);
   test('a dead button is named in the summary but does not fail the run', async () => {
     const r = await run([write(PAGE), passes, finish, finish], [seen({ dead: ['button "Go"'] })]);
     expect(r.res).toMatchObject({ verified: true, status: 'done' });

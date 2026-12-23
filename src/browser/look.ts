@@ -50,6 +50,8 @@ class Tab {
   errors: string[] = [];
   notes: string[] = [];
   blocked = 0;
+  /** A script from the network did not arrive (offline, a dead CDN): what then fails is not the page's own code. */
+  scriptMissing = false;
   private world = 0;
   private constructor(
     private readonly cdp: Cdp,
@@ -72,6 +74,9 @@ class Tab {
     });
     on('Log.entryAdded', ({ entry }) => {
       if (entry.level === 'error' && entry.source === 'network' && /^file:/.test(entry.url ?? '')) tab.note(`could not load ${entry.url.split('/').pop()}`);
+    });
+    on('Network.loadingFailed', (p) => {
+      if (p.type === 'Script' && p.blockedReason === undefined) tab.scriptMissing = true;
     });
     on('Page.javascriptDialogOpening', (p) => {
       tab.note(`showed ${p.type === 'alert' ? 'an' : 'a'} ${p.type} box: ${JSON.stringify(cut(String(p.message), 80))}`);
@@ -295,23 +300,20 @@ const complained = (c: Change) => c.addedCount <= 2 && !c.removedCount && c.adde
 
 const inert = (u: Used) => Boolean(u.w && !u.w.any && !u.notes.length);
 
-/** Opens the page and uses every control. Throws only when the browser itself fails. */
-export async function lookAt(o: LookOpts): Promise<LookResult> {
-  const t0 = Date.now();
-  const stopAt = t0 + (o.budgetMs ?? 75_000);
-  const watchMs = o.watchMs ?? 12_000;
+/** A headless browser with a throwaway profile, closed again whatever happens. */
+async function withBrowser<T>(bin: string, f: (cdp: Cdp) => Promise<T>): Promise<T> {
   const profileDir = mkdtempSync(join(tmpdir(), 'parmanu-look-'));
   let launched: Launched | null = null;
   let cdp: Cdp | null = null;
   try {
     launched = await launchBrowser({
-      bin: o.bin,
+      bin,
       profileDir,
       // Several pages run at once; none may be slowed down for being in the background.
       args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--mute-audio'],
     });
     cdp = await Cdp.connect(launched.wsUrl);
-    return await walk(cdp, o, t0, stopAt, watchMs);
+    return await f(cdp);
   } finally {
     if (cdp) await cdp.send('Browser.close', undefined, undefined, 2_000).catch(() => {});
     cdp?.close();
@@ -322,6 +324,28 @@ export async function lookAt(o: LookOpts): Promise<LookResult> {
       // the browser may still hold a file; the temp folder is cleaned by the system
     }
   }
+}
+
+/** Opens the page and uses every control. Throws only when the browser itself fails. */
+export async function lookAt(o: LookOpts): Promise<LookResult> {
+  const t0 = Date.now();
+  return withBrowser(o.bin, (cdp) => walk(cdp, o, t0, t0 + (o.budgetMs ?? 75_000), o.watchMs ?? 12_000));
+}
+
+/** Opens the page once and returns its uncaught errors; nothing is clicked. Throws only when the browser itself fails. */
+export async function loadErrors(bin: string, url: string): Promise<string[]> {
+  return withBrowser(bin, async (cdp) => {
+    let tab: Tab;
+    try {
+      tab = await Tab.open(cdp, url);
+    } catch (e) {
+      if (e instanceof Froze) return ['The page froze while loading: a loop in its script never ends'];
+      throw e;
+    }
+    await sleep(SETTLE);
+    // Without the library it needs a page is bound to throw; only an error in its own syntax still counts.
+    return tab.scriptMissing ? tab.errors.filter((e) => /SyntaxError/.test(e)) : tab.errors;
+  });
 }
 
 async function walk(cdp: Cdp, o: LookOpts, t0: number, stopAt: number, watchMs: number): Promise<LookResult> {

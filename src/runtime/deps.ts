@@ -5,6 +5,7 @@ import { designFromEnv } from '../agent/design';
 import { hangFromEnv } from '../agent/hang';
 import { lookFromEnv } from '../agent/lookgate';
 import { loopFromEnv } from '../agent/looper';
+import { pageLoadFromEnv } from '../agent/pageload';
 import { restartFromEnv } from '../agent/restart';
 import { whyFromEnv } from '../agent/why';
 import { detectWindow } from '../agent/window';
@@ -62,6 +63,8 @@ export async function buildAgentDeps(s: AgentSetup): Promise<{ deps: AgentDeps; 
     specAudit: specAuditFromEnv(env),
     // A run that built a web page has it opened and used in a real browser before it may end; ANU_LOOK=1 turns it on.
     look: lookFromEnv(env),
+    // A page that throws while loading cannot pass; ANU_PAGELOAD=0 turns this off.
+    pageLoad: pageLoadFromEnv(env),
     window: win.tokens,
     sessionPath: join(base.root, '.anu', 'runs', s.runId, 'session.jsonl'),
     ...(projectVerify ? { projectVerify } : {}),

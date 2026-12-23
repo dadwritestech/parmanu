@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { findBrowser } from '../../src/browser/launch';
-import { lookAt, type LookResult } from '../../src/browser/look';
+import { loadErrors, lookAt, type LookResult } from '../../src/browser/look';
 
 const bin = findBrowser(process.env);
 
@@ -110,4 +110,28 @@ describe.skipIf(!bin)('the page walk (a real headless browser)', () => {
     expect(got.boxes!.report).toMatch(/showed an alert box: "Enter a name"/);
     expect(got.boxes!.report).toMatch(/showed a confirm box: "Sure\?"; text changed: "-" -> "yes"/);
   });
+});
+
+describe.skipIf(!bin)('opening a page once', () => {
+  const open = async (html: string) => {
+    const dir = mkdtempSync(join(tmpdir(), 'parmanu-loadtest-'));
+    const f = join(dir, 'index.html');
+    writeFileSync(f, `<!doctype html><body>${html}`);
+    try {
+      return await loadErrors(bin!, pathToFileURL(f).href);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  test('reports syntax and start-up errors, and nothing for a page that opens', async () => {
+    expect((await open('<script>function a( {</script>'))[0]).toContain('SyntaxError');
+    expect((await open('<script>const s={};s.items.push(1)</script>'))[0]).toContain('TypeError');
+    expect((await open("<script>addEventListener('load',()=>setTimeout(()=>nope(),50))</script>"))[0]).toContain('nope is not defined');
+    expect(await open("<script>fetch('http://127.0.0.1:9/x')</script><button onclick=\"nope()\">Go</button>")).toEqual([]);
+  }, 60_000);
+  test('a library that did not arrive is not the page\'s fault, a syntax error still is', async () => {
+    const lib = '<script src="http://127.0.0.1:9/lib.js"></script>';
+    expect(await open(`${lib}<script>Lib.start()</script>`)).toEqual([]);
+    expect((await open(`${lib}<script>Lib.start(</script>`))[0]).toContain('SyntaxError');
+  }, 60_000);
 });
