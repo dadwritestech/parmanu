@@ -102,14 +102,14 @@ body{margin:0}
   <div>
     <!--standalone--><div class="vtop"><span class="vbrand">parmanu</span><button class="vtheme" id="theme" aria-label="Toggle light or dark theme">◐ Theme</button></div><!--/standalone-->
     <h1>Whole apps from one prompt: a closer race.</h1>
-    <p>Polyglot asks an agent to make one function pass the tests it's given. This test asks for a whole browser app, built from a single prompt in an empty folder. With Qwen3.5 9B, all three ways of running parmanu finish ahead of pi and opencode, but by 1 to 5 points out of 27, not the 15 out of 45 seen on polyglot. No harness built a working spreadsheet or pomodoro timer.</p>
+    <p>Polyglot asks an agent to make one function pass the tests it's given. This test asks for a whole browser app, built from a single prompt in a folder holding only the prompt and some basic tests. With Qwen3.5 9B, all three ways of running parmanu finish ahead of pi and opencode, but by 1 to 5 points out of 27, not the 15 out of 45 seen on polyglot. No harness built a working spreadsheet or pomodoro timer.</p>
     <nav aria-label="Sections"><a href="../">All benchmarks</a><a href="../polyglot/">Polyglot</a><a href="../models/">Bigger models vs Haiku</a></nav>
   </div>
 </header>
 
 <section class="panel">
   <h3>Prompt-Vault, Qwen3.5 9B, graded by hand</h3>
-  <p class="vsub">Nine browser apps from <a href="https://github.com/dadwritestech/Prompt-Vault/tree/0ebca12c3d2b31b6c0f06c6960ef89840c3a99ee">Prompt-Vault</a> (commit 0ebca12, the Easy, Medium and Hard tiers; the Hard tier's desktop and OCR apps left out), each built from scratch from the task's single prompt in an empty repo. Every app was then used by hand in a browser and scored 3 (works), 2 (mostly), 1 (partly) or 0 (broken or missing), out of 27. parmanu ran in three ways: the default chat (foreman), the headless agent <code>anu -p</code>, and the chat driven over stream-json.</p>
+  <p class="vsub">Nine browser apps from <a href="https://github.com/dadwritestech/Prompt-Vault/tree/0ebca12c3d2b31b6c0f06c6960ef89840c3a99ee">Prompt-Vault</a> (commit 0ebca12, the Easy, Medium and Hard tiers; the Hard tier's desktop and OCR apps left out), each built from scratch from the task's single prompt in a repo holding only that prompt and some basic tests. Every app was then used by hand in a browser and scored 3 (works), 2 (mostly), 1 (partly) or 0 (broken or missing), out of 27. parmanu ran in three ways: the default chat (foreman), the headless agent <code>anu -p</code>, and the chat driven over stream-json.</p>
   <table>
     <tr><th>App</th><th class="n">parmanu</th><th class="n">parmanu agent</th><th class="n">parmanu chat (stream-json)</th><th class="n">pi</th><th class="n">opencode</th></tr>
 <tr><td>Bubble sort visualizer <small style="color:var(--text-muted)">Easy</small></td><td class="n">0</td><td class="n">2</td><td class="n">1</td><td class="n">2</td><td class="n">0</td></tr>
@@ -129,7 +129,7 @@ body{margin:0}
 
 <footer>
   <ul>
-    <li>Prompt-Vault (2026-12-20): Qwen3.5 9B Q8_0, 64K context, through LlamaForge. One harness ran all nine tasks, then the model was unloaded and reloaded before the next harness, so no harness shared a warm prompt cache with another. Each task got a 15-minute wall limit, and each repo started with Playwright tests from the prompt that the agent could run. There was no automatic grader: every score is a hand check of the finished app in a browser. Four runs edited the test kit (parmanu chat on bubble, clock and to-do; parmanu agent on palette). That doesn't change the hand-checked score.</li>
+    <li>Prompt-Vault (2026-12-20): Qwen3.5 9B Q8_0, 64K context, through LlamaForge. One harness ran all nine tasks, then the model was unloaded and reloaded before the next harness, so no harness shared a warm prompt cache with another. Each task got a 15-minute wall limit, and each repo started with the same Playwright tests, written from the prompt. The tests were basic, and some apps passed them all while visibly broken, so they don't count toward the score. parmanu ran them by itself after each edit, because the folder's <code>anu.toml</code> named them as its check; the other harnesses were told in the prompt to run them until they passed. There was no automatic grader: every score is a hand check of the finished app in a browser. Four runs edited the test kit (parmanu chat on bubble, clock and to-do; parmanu agent on palette). That doesn't change the hand-checked score.</li>
     <li>Source tasks: <a href="https://github.com/dadwritestech/Prompt-Vault/tree/0ebca12c3d2b31b6c0f06c6960ef89840c3a99ee">dadwritestech/Prompt-Vault</a> at commit 0ebca12 (2026-11-28).</li>
   </ul>
 </footer>

@@ -45,7 +45,7 @@ The 9B's 41 is the current configuration, tuned on these 45. In the one session 
 
 ### Whole apps from one prompt
 
-Nine browser apps from [Prompt-Vault](https://github.com/dadwritestech/Prompt-Vault) (a sorting visualizer, a pixel editor, a spreadsheet and so on), each built from one prompt in an empty folder and then used by hand in a browser: 3 points if it works, 0 if it is broken, out of 27.
+Nine browser apps from [Prompt-Vault](https://github.com/dadwritestech/Prompt-Vault) (a sorting visualizer, a pixel editor, a spreadsheet and so on), each built from one prompt in a folder holding only the prompt and some basic tests, and then used by hand in a browser: 3 points if it works, 0 if it is broken, out of 27.
 
 | Model | parmanu | pi | Claude Code | Claude Haiku |
 |---|---|---|---|---|
@@ -53,7 +53,7 @@ Nine browser apps from [Prompt-Vault](https://github.com/dadwritestech/Prompt-Va
 | Qwen4 35B-A3B | 26* | 5 | – | |
 | Qwen3.5 9B | 11 | 7 | – | |
 
-\* 0.4.15, with only the tasks 0.4.14 lost rerun on it; 0.4.14 scored 25 on the 27B and 12 on the 35B. pi and Claude Code lose most of their tasks to the same thing: the model thinks past the output cap and stops before calling a tool. parmanu notices the cut-off and asks again. One run per cell. Details: [parmanu.dev/benchmarks/models](https://parmanu.dev/benchmarks/models/) and [the 9B run](https://parmanu.dev/benchmarks/apps/).
+\* 0.4.15, with only the tasks 0.4.14 lost rerun on it; 0.4.14 scored 25 on the 27B and 12 on the 35B. pi and Claude Code lose most of their tasks to the same thing: the model thinks past the output cap and stops before calling a tool. parmanu notices the cut-off and asks again. Every harness had the same tests and was told to run them until they passed; parmanu also ran them by itself after each edit, because the folder's `anu.toml` named them as its check. The tests don't count toward the score. One run per cell. Details: [parmanu.dev/benchmarks/models](https://parmanu.dev/benchmarks/models/) and [the 9B run](https://parmanu.dev/benchmarks/apps/).
 
 ## Install
 
