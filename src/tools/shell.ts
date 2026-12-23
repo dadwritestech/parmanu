@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { GROUP_FILE, killTree, trackPid, untrackPid } from './procs';
+import { GROUP_FILE, groupOfCall, killTree, trackPid, untrackPid } from './procs';
 import { withPython3 } from './python';
 
 export interface ShellResult {
@@ -54,6 +54,34 @@ export function shellArgv(cmd: string, env: Record<string, string | undefined> =
   return process.platform === 'win32' ? ['bash', '-c', cmd] : ['sh', '-c', cmd];
 }
 
+/** How long to wait for more output once the shell itself has exited, and the most that wait may add up to. */
+const QUIET_MS = 500;
+const LINGER_MS = 2_000;
+
+export const STILL_RUNNING =
+  '[the command returned, but something it started is still running in the background; end it yourself when you no longer need it]';
+
+/** Reads a stream to its end, keeping what has arrived so far readable. Goes on draining after the caller moves on. */
+function drain(stream: ReadableStream<Uint8Array>): { text: () => string; last: () => number; done: Promise<void> } {
+  const dec = new TextDecoder();
+  let text = '';
+  let last = Date.now();
+  const done = (async () => {
+    try {
+      for await (const chunk of stream) {
+        text += dec.decode(chunk, { stream: true });
+        last = Date.now();
+      }
+      text += dec.decode();
+    } catch {
+      // the stream closed under a kill
+    }
+  })();
+  return { text: () => text, last: () => last, done };
+}
+
+let calls = 0;
+
 /**
  * host: run on this machine even when ANU_EXEC is set (git over the bind mount). Git there gets the same byte-exact
  * settings as the harness's own git calls, so both see the same index and line endings.
@@ -72,7 +100,8 @@ export async function runShell(
   // Git bash records its msys PID so a child it leaves running can be found and killed when parmanu exits.
   const marked = process.platform === 'win32' && !execPrefix(env).length && !env.ANU_SHELL;
   if (marked) env.ANU_PGFILE = GROUP_FILE;
-  const script = marked ? `echo $$ >>"$ANU_PGFILE" 2>/dev/null\n${cmd}` : cmd;
+  const call = `call-${++calls}`;
+  const script = marked ? `echo "$$ ${call}" >>"$ANU_PGFILE" 2>/dev/null\n${cmd}` : cmd;
   let argv = shellArgv(script, env, timeoutMs);
   let scriptDir: string | undefined;
   // A model writing a whole file with one heredoc can pass the OS command-line limit (32,767 chars on Windows), and
@@ -98,18 +127,30 @@ export async function runShell(
   void p.exited.finally(cleanup);
   trackPid(p.pid);
   void p.exited.then(() => untrackPid(p.pid));
-  const collect = Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+  const out = drain(p.stdout);
+  const err = drain(p.stderr);
+  const closed = Promise.all([out.done, err.done]).then(() => 'closed' as const);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<'timeout'>((r) => (timer = setTimeout(() => r('timeout'), timeoutMs)));
-  const first = await Promise.race([collect, timeout]);
+  const first = await Promise.race([p.exited, timeout]);
   clearTimeout(timer);
   if (first === 'timeout') {
     // The whole tree: p.kill() ended only the shell and left `sleep 30 & server &` children running.
-    killTree(p.pid);
+    killTree(p.pid, marked ? groupOfCall(call) : undefined);
     // A killed shell can leave children holding the pipes open, so wait at most 2 s for partial output.
-    const partial = await Promise.race([collect, Bun.sleep(2000).then(() => ['', '', 124] as const)]);
-    return { code: 124, output: `${partial[0]}${partial[1]}\n[timed out after ${Math.round(timeoutMs / 1000)}s]`, timedOut: true };
+    await Promise.race([closed, Bun.sleep(LINGER_MS)]);
+    return { code: 124, output: `${out.text()}${err.text()}\n[timed out after ${Math.round(timeoutMs / 1000)}s]`, timedOut: true };
   }
-  const [out, err, code] = first;
-  return { code, output: out + err, timedOut: false };
+  // The shell is done. `python -m http.server 8888 &` inherits its pipes and never closes them, so waiting for the
+  // end of the output held the tool for the full time limit (qwen3.5-9b lost 300 s of a 360 s run, twice).
+  const exitedAt = Date.now();
+  let open = true;
+  void closed.then(() => (open = false));
+  await Promise.race([closed, Bun.sleep(QUIET_MS)]);
+  while (open && Date.now() - exitedAt < LINGER_MS && Date.now() - Math.max(out.last(), err.last()) < QUIET_MS) {
+    await Promise.race([closed, Bun.sleep(50)]);
+  }
+  const text = out.text() + err.text();
+  if (!open) return { code: first, output: text, timedOut: false };
+  return { code: first, output: `${text}${text && !text.endsWith('\n') ? '\n' : ''}${STILL_RUNNING}`, timedOut: false };
 }

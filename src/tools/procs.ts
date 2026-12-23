@@ -64,12 +64,19 @@ export function msysDescendants(winpid: number, rows: MsysProc[]): number[] {
   return rows.filter((r) => found.has(r.pid) && r.winpid !== winpid).map((r) => r.winpid);
 }
 
-/** Kills one process and everything under it, by PID. Never by image name. */
-export function killTree(pid: number): void {
+/**
+ * Kills one process and everything under it, by PID. Never by image name. group is the msys process group of the
+ * shell, when known: Git's bin/bash.exe is a launcher that msys `ps` does not list, so no walk can start from its PID.
+ */
+export function killTree(pid: number, group?: number): void {
   if (process.platform === 'win32') {
     const ps = spawnSync('bash', ['-c', 'ps'], { encoding: 'utf8' });
-    const pids = [pid, ...msysDescendants(pid, parseMsysPs(ps.stdout ?? ''))];
-    spawnSync('taskkill', ['/T', '/F', ...pids.flatMap((p) => ['/PID', String(p)])], { stdio: 'ignore' });
+    const rows = parseMsysPs(ps.stdout ?? '');
+    const root = rows.find((r) => r.pid === group)?.winpid;
+    const pids = new Set([pid, ...msysDescendants(pid, rows)]);
+    if (root) for (const p of [root, ...msysDescendants(root, rows)]) pids.add(p);
+    for (const r of rows) if (r.pgid === group) pids.add(r.winpid);
+    spawnSync('taskkill', ['/T', '/F', ...[...pids].flatMap((p) => ['/PID', String(p)])], { stdio: 'ignore' });
     return;
   }
   for (const p of [...descendants(pid), pid]) {
@@ -102,6 +109,13 @@ export function strayGroups(): number[] {
   if (!existsSync(GROUP_FILE)) return [];
   const ids = readFileSync(GROUP_FILE, 'utf8').split(/\s+/).filter(Boolean).map(Number).filter((n) => n > 0);
   return [...new Set(ids)];
+}
+
+/** The msys process group of one runShell call, from the line that call's shell wrote (`<pid> <call>`). */
+export function groupOfCall(call: string): number | undefined {
+  if (!existsSync(GROUP_FILE)) return undefined;
+  const line = readFileSync(GROUP_FILE, 'utf8').split(/\r?\n/).find((l) => l.endsWith(` ${call}`));
+  return line ? Number.parseInt(line, 10) || undefined : undefined;
 }
 
 /** Kills every process still alive in a group of a shell this process started; returns how many. By PID only. */

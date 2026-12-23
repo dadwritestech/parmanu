@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { bashTool, hostGit } from '../../src/tools/bash';
-import { cleanEnv, pipefail, runShell } from '../../src/tools/shell';
+import { killStrays } from '../../src/tools/procs';
+import { cleanEnv, pipefail, runShell, STILL_RUNNING } from '../../src/tools/shell';
 import { makeCtx } from '../helpers/ctx';
 import { makeRepo } from '../helpers/repo';
 
@@ -87,3 +88,31 @@ test('runShell turns a spawn failure into a tool error instead of throwing', asy
   expect(r.code).toBe(126);
   expect(r.output).toContain('could not start');
 });
+
+// qwen3.5-9b ran `python3 -m http.server 8888 ... &` in two repair runs: the server kept the shell's pipes open, so
+// the tool blocked for the full 300 s limit although the shell had returned at once.
+test('runShell returns when the shell exits, even if a background child holds its output open', async () => {
+  const t0 = Date.now();
+  const r = await runShell('sleep 60 & echo started; exit 3', makeRepo({}), 20_000);
+  expect(Date.now() - t0).toBeLessThan(8_000);
+  expect(r.timedOut).toBe(false);
+  expect(r.code).toBe(3);
+  expect(r.output).toContain('started');
+  expect(r.output).toContain(STILL_RUNNING);
+  if (process.platform === 'win32') expect(killStrays()).toBeGreaterThan(0);
+}, 30_000);
+
+test('runShell keeps output printed just after the shell exits, and adds no note when nothing is left', async () => {
+  const r = await runShell('(sleep 0.2; echo late) & echo early', makeRepo({}), 20_000);
+  expect(r.output).toContain('early');
+  expect(r.output).toContain('late');
+  expect(r.output).not.toContain(STILL_RUNNING);
+}, 30_000);
+
+test('a timeout ends what the command started in the background', async () => {
+  const root = makeRepo({});
+  const r = await runShell('(sleep 6; echo alive > survived.txt) & sleep 60', root, 1_500);
+  expect(r.timedOut).toBe(true);
+  await Bun.sleep(8_000);
+  expect(await Bun.file(`${root}/survived.txt`).exists()).toBe(false);
+}, 30_000);
