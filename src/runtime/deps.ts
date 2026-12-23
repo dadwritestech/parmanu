@@ -11,6 +11,7 @@ import { whyFromEnv } from '../agent/why';
 import { detectWindow } from '../agent/window';
 import type { RunDeps } from '../foreman/shared';
 import { LibIndex } from '../libindex/index';
+import { planTask, savedPlan } from './planning';
 import { resolveVerifyCmd } from '../verify/verify';
 
 export type Env = Record<string, string | undefined>;
@@ -27,6 +28,8 @@ export interface AgentSetup {
    * the settings applied). False for `anu run` / `resume`: they keep reading process.env as at a339c66.
    */
   explicit: boolean;
+  /** The task to plan first, when a planner or a plan file is set (planning.ts); undefined for a resumed run. */
+  planFor?: string;
   err(s: string): void;
 }
 
@@ -46,6 +49,11 @@ export function harnessFromEnv(env: Env): Partial<AgentDeps> {
 
 export async function buildAgentDeps(s: AgentSetup): Promise<{ deps: AgentDeps; close(): void }> {
   const { base, env } = s;
+  const runDir = join(base.root, '.anu', 'runs', s.runId);
+  // First, so that a local planner is out of memory again before the window check loads the builder.
+  const plan = s.planFor
+    ? await planTask({ root: base.root, task: s.planFor, env, model: s.model, baseUrl: s.baseUrl, runDir, ledger: base.ledger, err: s.err })
+    : savedPlan(runDir);
   const win = await detectWindow(s.baseUrl, s.model, s.apiKey, env);
   if (win.source === 'default') s.err(`  (could not measure the context window; assuming ${win.tokens} tokens. Set ANU_CTX to override.)`);
   // The project's own test command, when anu.toml names one, gates finish and lets a second server slot race.
@@ -58,6 +66,7 @@ export async function buildAgentDeps(s: AgentSetup): Promise<{ deps: AgentDeps; 
   const deps: AgentDeps = {
     ...base,
     ...(lib ? { lib } : {}),
+    ...(plan ? { plan } : {}),
     think: thinkFromEnv(env),
     // The spec audit is on for every real run; ANU_SPEC_AUDIT=0 (e.g. a larger model handing over a specified task) turns it off.
     specAudit: specAuditFromEnv(env),
@@ -66,7 +75,7 @@ export async function buildAgentDeps(s: AgentSetup): Promise<{ deps: AgentDeps; 
     // A page that throws while loading cannot pass; ANU_PAGELOAD=0 turns this off.
     pageLoad: pageLoadFromEnv(env),
     window: win.tokens,
-    sessionPath: join(base.root, '.anu', 'runs', s.runId, 'session.jsonl'),
+    sessionPath: join(runDir, 'session.jsonl'),
     ...(projectVerify ? { projectVerify } : {}),
     // One sampling lane per slot beyond the agent's: np=4 gives three. ANU_RACE_LANES overrides.
     ...(racing ? { race: { lanes: Number(env.ANU_RACE_LANES) || Math.max(1, (win.slots ?? 2) - 1) } } : {}),

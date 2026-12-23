@@ -25,6 +25,7 @@ import type { Tool, ToolContext } from '../tools/types';
 import { atCheckpoint, type Checkpoint, restoreCheckpoint, takeCheckpoint } from './checkpoint';
 import { compareRuns } from './baseline';
 import { addEntry, checkFiles, failingEntries, type RatchetEntry } from './ratchet';
+import { planNote } from './planner';
 import { AFTER_GREEN, COMPACT_REQUEST, DONE_NUDGE, systemPrompt, taskMessage } from './prompt';
 import { assertGap, gapNote, scriptOf } from './checkgap';
 import { siblingNote, siblingSites } from './siblings';
@@ -115,6 +116,8 @@ export interface AgentDeps {
    * check's own exit code. Undefined is off; the runtime sets it from ANU_PAGELOAD (on).
    */
   pageLoad?: PageLoad;
+  /** A plan a bigger model wrote for this task (planner.ts). It is part of the task message, so it outlives compaction. */
+  plan?: string;
   /** Sees every record written to the session file (the chat transcript). Read-only. */
   observe?: (r: SessionRecord) => void;
   /** Chat: more tools (docs, skill) offered after the built-in ones. Undefined in runs and evals. */
@@ -446,7 +449,7 @@ export async function runAgent(deps: AgentDeps, task: string, images?: ImagePart
   const session = new Session(deps.sessionPath);
   session.onWrite = deps.observe;
   const a = newState(deps, session, task, base);
-  a.packet = taskMessage(task, repoOverview(deps.root, 1500), deps.window) + projectCheckNote(deps);
+  a.packet = taskMessage(task, repoOverview(deps.root, 1500), deps.window) + projectCheckNote(deps) + planNote(deps.plan);
   const messages: Message[] = [
     { role: 'system', content: systemFor(deps, task) },
     { role: 'user', content: a.packet, ...(images?.length ? { images } : {}) },
@@ -500,7 +503,7 @@ function restoreState(a: State, st: Persisted): void {
   a.checkTurn = st.checkTurn ?? null;
   a.fixTurn = st.fixTurn ?? null;
   a.sent = st.sent ?? [];
-  a.packet = st.packet ?? taskMessage(a.task, repoOverview(a.deps.root, 1500), a.deps.window) + projectCheckNote(a.deps);
+  a.packet = st.packet ?? taskMessage(a.task, repoOverview(a.deps.root, 1500), a.deps.window) + projectCheckNote(a.deps) + planNote(a.deps.plan);
   if (a.looper) {
     a.looper.pass = st.loopPass ?? 1;
     a.looper.note = st.loopNote ?? '';
@@ -1170,7 +1173,7 @@ The user asks the note to focus on: ${focus}` : COMPACT_REQUEST }], tools: schem
     session.messages[0],
     {
       role: 'user',
-      content: `${taskMessage(a.task, repoOverview(deps.root, 800), budget.window)}\n\n# Handover note from earlier in this run\n${note}\n\n${harnessFacts(a)}\n\n${REREAD}\n\nContinue the work from here.`,
+      content: `${taskMessage(a.task, repoOverview(deps.root, 800), budget.window)}${planNote(deps.plan)}\n\n# Handover note from earlier in this run\n${note}\n\n${harnessFacts(a)}\n\n${REREAD}\n\nContinue the work from here.`,
     },
   ];
   session.rebase(keepTokens < budget.window * 0.15 ? [...head, ...keep] : head, `compact-${reason}`, before);

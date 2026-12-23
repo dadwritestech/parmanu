@@ -80,6 +80,8 @@ Every command and flag of `anu` (and `parmanu`, the same program). `anu --help` 
 | `--wall-min <n>` | stop after this many minutes (default 30) |
 | `--no-global` | don't load skills and packages from `~/.anu` |
 | `--task-file <path>` | read the task from a file |
+| `--planner <model>` | with `-p` or `--agent`, this model writes a plan first and `--model` builds it: a local id, or `<provider>/<id>` |
+| `--plan-file <path>` | with `-p` or `--agent`, build from a plan already written |
 
 ## Other
 

@@ -160,6 +160,8 @@ export interface RunFlags {
   'wall-min'?: string;
   'no-global'?: boolean;
   'task-file'?: string;
+  planner?: string;
+  'plan-file'?: string;
   continue?: boolean;
   resume?: boolean;
   session?: string;
@@ -589,7 +591,8 @@ function sessionSetup(root: string, v: RunFlags, io: CliIO): { setup: SessionSet
 
 /** One headless or TTY run: `anu run`, `anu resume`, and `anu -p`. */
 export async function runTask(o: TaskOpts, io: CliIO): Promise<number> {
-  const { root, cmd, rest, v, env } = o;
+  const { root, cmd, rest, v } = o;
+  const env: Env = { ...o.env, ...(v.planner ? { ANU_PLANNER: v.planner } : {}), ...(v['plan-file'] ? { ANU_PLAN_FILE: v['plan-file'] } : {}) };
   const resuming = cmd === 'resume';
   let resumeId: string | undefined;
   if (resuming) {
@@ -646,7 +649,7 @@ export async function runTask(o: TaskOpts, io: CliIO): Promise<number> {
   let res: RunResult;
   try {
     if (v.agent || resuming) {
-      const built = await buildAgentDeps({ base: deps, baseUrl, model, apiKey, env, runId, explicit: o.explicit, err: io.err });
+      const built = await buildAgentDeps({ base: deps, baseUrl, model, apiKey, env, runId, explicit: o.explicit, err: io.err, ...(resuming ? {} : { planFor: task }) });
       try {
         res = resuming ? await resumeAgent(built.deps) : await runAgent(built.deps, task);
       } finally {
