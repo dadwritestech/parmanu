@@ -83,6 +83,8 @@ const THINK_BUDGET_MESSAGE = '\n\nI have thought enough. Now I act: one tool cal
 export class OpenAIClient implements LLM {
   /** Raised for the rest of the run once a reply is cut off: a model that thinks long once will do it again. */
   private maxOut: number;
+  /** enable_thinking values the server refuses without a matching reasoning effort (Qwen4 started with a fixed effort). */
+  private needsEffort = new Set<unknown>();
   /** Each piece of a reply as it arrives (chat). When set, requests stream; the result is the same either way. */
   onDelta?: (d: Delta) => void;
 
@@ -115,7 +117,7 @@ export class OpenAIClient implements LLM {
       body.tools = req.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
     }
     const kwargs = { ...p.chatTemplateKwargs, ...(req.think === undefined ? {} : { enable_thinking: req.think }) };
-    if (Object.keys(kwargs).length) body.chat_template_kwargs = kwargs;
+    if (Object.keys(kwargs).length) body.chat_template_kwargs = this.withEffort(kwargs);
     // Without a cap a reasoning model can think for minutes on one tool call; llama-server ends the block at the budget.
     const budget = req.thinkBudget ?? p.thinkBudget;
     if (req.think !== false && budget > 0) {
@@ -162,6 +164,11 @@ export class OpenAIClient implements LLM {
     };
   }
 
+  private withEffort(kwargs: Record<string, unknown>): Record<string, unknown> {
+    if (!this.needsEffort.has(kwargs.enable_thinking)) return kwargs;
+    return { ...kwargs, reasoning_effort: kwargs.enable_thinking ? 'high' : 'off' };
+  }
+
   private async post(body: Record<string, unknown>, signal?: AbortSignal, timeoutMs?: number): Promise<any> {
     const f = this.o.fetchFn ?? fetch;
     const retries = this.o.retries ?? 1;
@@ -184,14 +191,22 @@ export class OpenAIClient implements LLM {
           timeout: false,
         } as RequestInit);
         if (res.ok) return this.onDelta ? await readStream(res, this.onDelta) : await res.json();
+        const text = await res.text().catch(() => '');
+        const detail = text ? `: ${text.slice(0, 300)}` : '';
         lastErr = `HTTP ${res.status}`;
+        const kwargs = body.chat_template_kwargs as Record<string, unknown> | undefined;
+        if (kwargs && !this.needsEffort.has(kwargs.enable_thinking) && text.includes('Conflicting thinking settings')) {
+          this.needsEffort.add(kwargs.enable_thinking);
+          body.chat_template_kwargs = this.withEffort(kwargs);
+          attempt--;
+          continue;
+        }
         if (res.status < 500 && res.status !== 408 && res.status !== 429) {
-          const text = await res.text().catch(() => '');
           const over = parseContextOverflow(text);
-          const detail = text ? `: ${text.slice(0, 300)}` : '';
           if (over) throw new ContextOverflowError(`LLM request rejected: ${lastErr}${detail}`, over.nCtx, over.promptTokens);
           throw new InfraError(`LLM request rejected: ${lastErr}${detail}`);
         }
+        lastErr += detail;
       } catch (e) {
         if (e instanceof InfraError) throw e;
         lastErr = (e as Error).name || 'network error';

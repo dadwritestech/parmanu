@@ -152,6 +152,33 @@ describe('OpenAIClient', () => {
     expect(seen[0].body.thinking_budget_tokens).toBe(2048);
   });
 
+  // Qwen4's template refuses enable_thinking when the server was started with a different reasoning effort.
+  test.each([
+    [false, 'xhigh', 'off'],
+    [true, 'off', 'high'],
+  ])('think: %p over a server that fixes the effort at %s sends the matching effort', async (think, served, sent) => {
+    const seen: Seen[] = [];
+    const conflict = { status: 500, body: { error: { code: 500, message: `Jinja Exception: Conflicting thinking settings: enable_thinking=${think} with reasoning_effort=${served}.` } } };
+    const c = new OpenAIClient({ baseUrl: 'http://x/v1', profile: profileFor('qwen4-35b'), retries: 0, fetchFn: fakeFetch([conflict, ok({ content: 'a' }), ok({ content: 'b' }), ok({ content: 'c' }), ok({ content: 'd' })], seen) });
+    const msg = { messages: [{ role: 'user' as const, content: 'hi' }] };
+    expect((await c.chat({ ...msg, think })).content).toBe('a');
+    expect(seen[0].body.chat_template_kwargs).toEqual({ enable_thinking: think });
+    expect(seen[1].body.chat_template_kwargs).toEqual({ enable_thinking: think, reasoning_effort: sent });
+    // Remembered for later requests, and left out where thinking is not set.
+    await c.chat({ ...msg, think });
+    expect(seen[2].body.chat_template_kwargs).toEqual({ enable_thinking: think, reasoning_effort: sent });
+    await c.chat(msg);
+    expect(seen[3].body.chat_template_kwargs).toBeUndefined();
+    // The other setting never clashed, so the user's own effort stays in force for it.
+    await c.chat({ ...msg, think: !think });
+    expect(seen[4].body.chat_template_kwargs).toEqual({ enable_thinking: !think });
+  });
+
+  test('a server error says what the server said', async () => {
+    const c = new OpenAIClient({ baseUrl: 'http://x/v1', profile: profileFor('m'), retries: 0, fetchFn: fakeFetch([{ status: 500, body: { error: { message: 'template broke' } } }]) });
+    await expect(c.chat({ messages: [{ role: 'user', content: 'hi' }] })).rejects.toThrow('template broke');
+  });
+
   test('caps thinking per turn with the profile budget, but not when thinking is off', async () => {
     const seen: Seen[] = [];
     const c = new OpenAIClient({ baseUrl: 'http://x/v1', profile: profileFor('qwen3.8-27b'), fetchFn: fakeFetch([ok({ content: 'a' }), ok({ content: 'b' })], seen) });
