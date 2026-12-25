@@ -647,6 +647,25 @@ export function mul(a, b) {
     expect(res.verified).toBe(true);
   });
 
+  test('new reads and commands after the check passes are work: no hurrying, no early end (35B hono, sqlglot, fastify, marked)', async () => {
+    const s = setup();
+    const look = (n: number) => calls(['bash', { cmd: `node -e "console.log(${n})"` }]);
+    const m = new Model([calls(['set_check', { cmd: CHECK }]), calls(FIX), ...Array.from({ length: 9 }, (_, n) => look(n)), calls(FINISH)]);
+    const res = await runAgent({ ...s.deps(m), projectVerify: CHECK }, 'Fix add in math.js');
+    expect(m.sawText('Call finish now')).toBe(false);
+    expect(s.ledger.ofType('end')[0].why).toBe('finish');
+    expect(res).toMatchObject({ status: 'done', verified: true });
+  });
+
+  test('going round the same few calls after the check passes is still idling', async () => {
+    const s = setup();
+    const look = (n: number) => calls(['bash', { cmd: `node -e "console.log(${n % 2})"` }]);
+    const m = new Model([calls(['set_check', { cmd: CHECK }]), calls(FIX), ...Array.from({ length: 12 }, (_, n) => look(n))]);
+    await runAgent(s.deps(m), 'Fix add in math.js');
+    expect(m.sawText('Call finish now')).toBe(true);
+    expect(s.ledger.ofType('end')[0].why).toBe('idle');
+  });
+
   test('a plain answer after the check passes ends the run', async () => {
     const s = setup();
     const m = new Model([calls(['set_check', { cmd: CHECK }]), calls(FIX), { content: 'Done: add() now adds.' }]);

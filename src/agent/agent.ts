@@ -197,6 +197,8 @@ interface State {
   greenTurn: number;
   /** Turns in a row, after the check passed, in which the diff did not change. */
   idle: number;
+  /** Calls made since the last change. A turn with a call not in here learns something new, so it is not idle. */
+  callsSinceChange: Set<string>;
   nudged: boolean;
   finishRejected: boolean;
   ratchet: RatchetEntry[];
@@ -408,6 +410,7 @@ function newState(deps: AgentDeps, session: Session, task: string, base: string)
     greenTurn: 0,
     handin: null,
     idle: 0,
+    callsSinceChange: new Set(),
     nudged: false,
     finishRejected: false,
     ratchet: [],
@@ -579,6 +582,7 @@ export async function continueAgent(deps: AgentDeps, message: string, images?: I
   restoreState(a, st);
   a.guardText = `${a.guardText}\n${message}`;
   a.idle = 0;
+  a.callsSinceChange.clear();
   a.nudged = false;
   a.finishRejected = false;
   a.audit = null;
@@ -1819,16 +1823,28 @@ async function loop(a: State): Promise<RunResult> {
     const afterTools = session.messages.length;
     const looped = breakLoop(a, r.toolCalls, outs, countBefore, diffBefore, diffAfter);
 
-    // Done detection: the check passes and the diff has stopped changing.
+    // Reading a file or running a command for the first time since the last change is investigation, not idling. The
+    // 35B was cut off while chasing a real fault in 4 of 8 real-project runs (hono, sqlglot, fastify, marked), and
+    // those four held 8 of the 9 points it lost.
+    if (diffAfter !== diffBefore) a.callsSinceChange.clear();
+    let learning = false;
+    for (const call of r.toolCalls) {
+      if (call.name === FINISH.name) continue;
+      const key = `${call.name} ${JSON.stringify(call.args)}`;
+      if (!a.callsSinceChange.has(key)) learning = true;
+      a.callsSinceChange.add(key);
+    }
+
+    // Done detection: the check passes, the diff has stopped changing and the model only repeats itself.
     if (a.green && a.lastCheck?.code === 0) {
       // A failed edit to a repository file is an unfinished change, not idling: it neither counts nor resets
       // (sphinx-8035, gn4: ended as idle during three attempts to change the member filter).
       const triedSource = a.ctx.edits.some((e) => !e.ok && fileAtRef(a.deps.root, a.base, e.path) !== null);
-      if (diffAfter !== diffBefore || diffAfter !== a.lastCheck.diff || sawFailure) a.idle = 0;
+      if (diffAfter !== diffBefore || diffAfter !== a.lastCheck.diff || sawFailure || learning) a.idle = 0;
       else if (!triedSource) a.idle++;
       if (a.idle >= doneAfter + 2) {
         const blocked = (await projectBlocksEnd(a)) ?? (await endBlocks(a));
-        if (!blocked) return end(a, 'Ended by the harness: the check passed and the work had stopped changing.', 'idle');
+        if (!blocked) return end(a, 'Ended by the harness: the check passed and the model was only repeating itself.', 'idle');
         session.push({ role: 'user', content: blocked });
       } else if (a.idle >= doneAfter && !a.nudged) {
         a.nudged = true;
