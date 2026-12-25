@@ -87,9 +87,23 @@ describe('trial files', () => {
     const s = setup();
     const m = new Model([[script('proto.mjs'), check('node proto.mjs')], [FIX], [DONE], [DONE]]);
     const res = await runAgent(s.deps(m), 'Fix add in math.js');
-    expect(m.saw('proto.mjs looks like a trial script')).toBe(true);
+    expect(m.saw('proto.mjs looks like a trial file')).toBe(true);
     expect(res).toMatchObject({ verified: true, changed: ['math.js'] });
     expect(s.moved('proto.mjs')).toBe(true);
+  });
+
+  test('saved command output goes too, but not a requirements file or notes the model wrote', async () => {
+    const s = setup();
+    const m = new Model([
+      [['bash', { cmd: 'echo hi > spec_out.txt; echo x > requirements.txt' }], ['write', { path: 'notes.txt', content: 'n\n' }]],
+      [['bash', { cmd: 'cat notes.txt' }], FIX],
+      [DONE],
+      [DONE],
+    ]);
+    const res = await runAgent(s.deps(m), 'Fix add in math.js');
+    expect(m.saw('spec_out.txt looks like a trial file')).toBe(true);
+    expect(res.changed).toEqual(['math.js', 'notes.txt', 'requirements.txt']);
+    expect(s.moved('spec_out.txt')).toBe(true);
   });
 
   test('keep leaves a script in the project', async () => {
@@ -141,7 +155,7 @@ describe('trial files', () => {
     const s = setup();
     const m = new Model([[script('repro.mjs')], [FIX], [DONE], [['finish', { summary: 'Fixed add.\nKEEP: repro.mjs' }]]]);
     await runAgent(s.deps(m), 'Fix add in math.js, and write a repro script for it');
-    expect(m.saw('repro.mjs looks like a trial script')).toBe(true);
+    expect(m.saw('repro.mjs looks like a trial file')).toBe(true);
     expect(s.has('repro.mjs')).toBe(true);
   });
 

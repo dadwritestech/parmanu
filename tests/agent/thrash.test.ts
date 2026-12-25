@@ -11,6 +11,7 @@ describe('ranking failed builds', () => {
     expect(compileErrors('./bowling.go:12:3: undefined: frame\n./bowling.go:20:1: missing return\nFAIL\tbowling [build failed]')).toBe(2);
     expect(compileErrors('a.cpp:3:5: error: expected ;\na.cpp:9:1: error: no member')).toBe(2);
     expect(compileErrors('  File "x.py", line 3\n    def f(\nSyntaxError: invalid syntax')).toBe(1);
+    expect(compileErrors("a.ts(3,5): error TS2345: no\nb.cs(1,2): error CS1002: ; expected")).toBe(2);
     expect(compileErrors('2 tests completed, 1 failed')).toBeNull();
   });
 
@@ -20,7 +21,10 @@ describe('ranking failed builds', () => {
     const three = closeness(1, '3 errors');
     expect(tests).toBeGreaterThan(one);
     expect(one).toBeGreaterThan(three);
-    expect(three).toBeGreaterThan(closeness(1, 'something broke'));
+    const ran = closeness(1, "AssertionError: expected 'b1a0' to be 'c0b1'");
+    expect(ran).toBeGreaterThan(one); // it got past the compiler
+    expect(tests).toBeGreaterThan(ran);
+    expect(closeness(127, 'vitest: command not found')).toBe(0);
     expect(describeRun('3 errors')).toBe('3 compile errors');
     expect(describeRun('4 tests completed, 1 failed')).toBe('3/4 tests pass');
   });

@@ -25,20 +25,25 @@ export function compileErrors(output: string): number | null {
   for (const line of output.split('\n')) {
     // gcc/clang/tsc/rustc lines ("x.cpp:3:5: error: ...", "error[E0425]: ..."), go ("./x.go:3:5: undefined: y"),
     // python ("SyntaxError: ...").
-    if (/\berror(\[\w+\])?:/i.test(line) || /^\S+\.go:\d+:\d+: /.test(line) || /^\s*\w*(Syntax|Indentation)Error\b/.test(line)) n++;
+    if (/\berror(\[\w+\]| (TS|CS|C)\d+)?:/i.test(line) || /^\S+\.go:\d+:\d+: /.test(line) || /^\s*\w*(Syntax|Indentation)Error\b/.test(line)) n++;
   }
   return n || null;
 }
 
+/** The check itself could not start: it says nothing about the code. */
+const NOT_RUN = 127;
+
 /**
- * Closeness of a failed check: any test count beats any compile failure (testScore >= 1), and among compile failures
- * fewer errors is closer. 0 when the output shows neither.
+ * Closeness of a failed check: any test count beats everything else (testScore >= 1), then code that ran and failed
+ * without a count, then compile failures, fewer errors first. Code that ran used to rank last: at the time limit two
+ * real tasks (sqlglot, hono; 27B) got an old version that did not even parse back in place of the newest one.
  */
 export function closeness(code: number, output: string): number {
   const s = testScore(code, output);
   if (s > 0) return s;
   const errs = compileErrors(output);
-  return errs ? 0.5 / (1 + errs) : 0;
+  if (errs) return 0.5 / (1 + errs);
+  return code === NOT_RUN ? 0 : 0.6;
 }
 
 /** What a check result was, in words, for the note. */

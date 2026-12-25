@@ -13,6 +13,9 @@ import { changedFiles, fileAtRef, git } from '../git/git';
 const STRONG = /^(repro|reproduce|reproduction|scratch|tmp)([_\-.]|$)/i;
 const STRONG_DIR = /^(scratch|tmp)\//i;
 const SCRIPT = /\.(js|cjs|mjs|ts|cts|mts|py|sh|rb|php|pl|ps1|bat|cmd|lua)$/i;
+/** Saved command output: only when a shell command named the file and no file tool wrote it. */
+const OUTPUT = /\.(txt|log|out|err|diff|patch|bak|orig)$/i;
+const REAL_TEXT = /^(requirements|constraints|cmakelists|robots|llms|humans|readme|license|notice|changelog|authors)/i;
 const TESTS = /(^|\/)(tests?|testing|specs?|__tests__)\/|(^|\/)test_[^/]*$|_tests?\.\w+$|\.(test|spec)\.\w+$/i;
 /** The user asked for a script like this, so even an obvious name is asked about first. */
 const WANTS_SCRIPT = /\b(write|create|add|make|give)\b[^.\n]{0,40}\b(repro\w*|scratch|script)\b/i;
@@ -41,8 +44,8 @@ function mentions(text: string, file: string): boolean {
 }
 
 /**
- * The run's trial files. `sure` have a name that says so; `ask` are scripts the model wrote and ran in the project's
- * top folder or in a new one, which could still be part of the work, so the model is asked first.
+ * The run's trial files. `sure` have a name that says so; `ask` are scripts the model wrote and ran, and output it
+ * saved, in the project's top folder or in a new one, which could still be part of the work, so the model is asked first.
  */
 export function trialFiles(t: TrialInput): { sure: string[]; ask: string[] } {
   const none = { sure: [], ask: [] };
@@ -59,7 +62,8 @@ export function trialFiles(t: TrialInput): { sure: string[]; ask: string[] } {
     if ((!wrote.has(name) && !ran.has(name)) || t.request.includes(name) || !isNew(f)) return null;
     if (/(^|\/)(tests?|testing|specs?|__tests__)\//i.test(f)) return null;
     if (STRONG.test(name) || (STRONG_DIR.test(f) && inNewPlace(f))) return WANTS_SCRIPT.test(t.request) ? 'ask' : 'sure';
-    return SCRIPT.test(f) && !TESTS.test(f) && ran.has(name) && inNewPlace(f) ? 'ask' : null;
+    if (TESTS.test(f) || !ran.has(name) || !inNewPlace(f)) return null;
+    return SCRIPT.test(f) || (OUTPUT.test(f) && !REAL_TEXT.test(name) && !wrote.has(name)) ? 'ask' : null;
   };
   const found = new Map(changed.map((f) => [f, kind(f)] as const).filter(([, k]) => k !== null));
   if (!found.size) return none;
@@ -71,7 +75,7 @@ export function trialFiles(t: TrialInput): { sure: string[]; ask: string[] } {
 }
 
 export const askTrial = (files: string[]) =>
-  `Before finishing: ${files.join(', ')} ${files.length === 1 ? 'looks like a trial script' : 'look like trial scripts'} you wrote while working, not part of the change. ${files.length === 1 ? 'It' : 'They'} will be moved out of the project when the run ends; do not delete ${files.length === 1 ? 'it' : 'them'} yourself. If the task needs ${files.length === 1 ? 'it' : 'one of them'} in the project, call finish with a summary that starts with "KEEP: " and the path. Otherwise call finish again.`;
+  `Before finishing: ${files.join(', ')} ${files.length === 1 ? 'looks like a trial file' : 'look like trial files'} you made while working, not part of the change. ${files.length === 1 ? 'It' : 'They'} will be moved out of the project when the run ends; do not delete ${files.length === 1 ? 'it' : 'them'} yourself. If the task needs ${files.length === 1 ? 'it' : 'one of them'} in the project, call finish with a summary that starts with "KEEP: " and the path. Otherwise call finish again.`;
 
 /**
  * The files a finish summary asks to keep. Part of the summary rather than an argument of its own, because the tool

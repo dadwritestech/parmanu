@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type AgentDeps, DEFAULT_THINK, resumeAgent, runAgent, thinkFromEnv, adaptiveThinkFromEnv, isTransient, specAuditFromEnv } from '../../src/agent/agent';
+import { type AgentDeps, DEFAULT_THINK, resumeAgent, runAgent, thinkFromEnv, adaptiveThinkFromEnv, isTransient, specAuditFromEnv, within } from '../../src/agent/agent';
 import { HeadlessAsker } from '../../src/ask/asker';
 import { Ledger } from '../../src/ledger/ledger';
 import { InfraError } from '../../src/llm/client';
@@ -369,6 +369,28 @@ describe('agent loop', () => {
     expect(s.ledger.ofType('handin_best')).toEqual([expect.objectContaining({ bestTurn: 2 })]);
     expect(s.math()).toContain('return a + b;');
     expect(res.summary).toContain('turn 2');
+  });
+
+  test('a run that ends on the limit keeps the newest version that runs over an old one that does not compile (sqlglot, 27B)', async () => {
+    const s = setup();
+    const check = 'node -e "import(\'./math.js\').then((m) => { if (m.add(1, 2) !== 3) { console.log(\'wrong sum\'); process.exit(1); } })"';
+    const m = new Model([
+      calls(['set_check', { cmd: check }]),
+      calls(['write', { path: 'math.js', content: 'export function add(a, b) {\n  return a + ;\n}\n' }]), // SyntaxError
+      calls(['write', { path: 'math.js', content: 'export function add(a, b) {\n  return a * b;\n}\n' }]), // runs, still wrong
+      ...Array.from({ length: 4 }, () => calls(['read', { path: 'math.js' }])),
+    ]);
+    await runAgent({ ...s.deps(m), loop: null, maxTurns: 3 }, 'Fix add in math.js');
+    expect(s.ledger.ofType('end')[0].why).toBe('limit');
+    expect(s.ledger.ofType('handin_best')).toEqual([]);
+    expect(s.math()).toContain('return a * b;');
+  });
+
+  test('a command never outlives the run by more than a minute', () => {
+    expect(within(500_000, 180_000, 0)).toBe(180_000);
+    expect(within(100_000, 180_000, 0)).toBe(100_000);
+    expect(within(0, 180_000, 5_000)).toBe(60_000);
+    expect(within(0, 20_000, 5_000)).toBe(20_000);
   });
 
   test('looped episodes: two failed checks end a pass, two worse pass ends in a row bring the closest version back, and each pass starts fresh from task, code and note', async () => {

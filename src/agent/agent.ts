@@ -305,12 +305,21 @@ const persisted = (a: State) => ({
   keep: a.keep,
 });
 
-function makeCtx(deps: AgentDeps, asker: Asker): ToolContext {
+/**
+ * A command's time limit, cut to what is left of the run. A check that hung was given its full three minutes with two
+ * left (hono, 35B): the run was killed from outside before it could clean up. Never under a minute, so that the last
+ * checks, which run after the deadline, can still finish.
+ */
+export const within = (deadline: number, ms: number, now = Date.now()): number => Math.min(ms, Math.max(60_000, deadline - now));
+
+function makeCtx(deps: AgentDeps, asker: Asker, deadline: number): ToolContext {
   return {
     root: deps.root,
     ledger: deps.ledger,
     edits: [],
-    shellTimeoutMs: deps.shellTimeoutMs ?? 300_000,
+    get shellTimeoutMs() {
+      return within(deadline, deps.shellTimeoutMs ?? 300_000);
+    },
     ask: (t) => asker.ask(t),
     approveDestructive: (cmd) => asker.approveDestructive(cmd),
     lib: deps.lib,
@@ -379,6 +388,7 @@ function guardChecks(a: State, before: Map<string, string | null>): string {
 
 function newState(deps: AgentDeps, session: Session, task: string, base: string): State {
   const asker = withLedger(deps.asker, deps.ledger);
+  const deadline = Date.now() + deps.wallMs;
   return {
     deps,
     session,
@@ -386,11 +396,11 @@ function newState(deps: AgentDeps, session: Session, task: string, base: string)
     overflows: 0,
     transients: 0,
     outRaised: false,
-    ctx: makeCtx(deps, asker),
+    ctx: makeCtx(deps, asker, deadline),
     task,
     guardText: task,
     base,
-    deadline: Date.now() + deps.wallMs,
+    deadline,
     turn: 0,
     check: null,
     lastCheck: null,
@@ -805,7 +815,7 @@ async function guarded(a: State): Promise<RunResult> {
 async function projectRun(a: State): Promise<{ code: number; output: string }> {
   const diff = diffNow(a);
   if (a.lastProject?.diff === diff) return a.lastProject;
-  const r = await runShell(pipefail(a.deps.projectVerify!), a.deps.root, a.deps.checkTimeoutMs ?? 180_000);
+  const r = await runShell(pipefail(a.deps.projectVerify!), a.deps.root, within(a.deadline, a.deps.checkTimeoutMs ?? 180_000));
   const broken = await brokenPage(a);
   a.lastProject = {
     diff,
@@ -960,7 +970,8 @@ const SHOWS_FAILURE = /^exit code [1-9]|\bFAILED\b|\b[1-9]\d* (failed|errors?)\b
 async function runCheck(a: State): Promise<CheckRun> {
   const started = Date.now();
   a.hang?.forCheck(a.check!);
-  const limit = a.hang ? a.hang.timeout(a.deps.checkTimeoutMs ?? 180_000) : (a.deps.checkTimeoutMs ?? 180_000);
+  const most = within(a.deadline, a.deps.checkTimeoutMs ?? 180_000);
+  const limit = a.hang ? a.hang.timeout(most) : most;
   const r = await runShell(pipefail(a.check!), a.deps.root, limit);
   const ms = Date.now() - started;
   const hung = a.hang?.onRun(ms, r.timedOut, limit) ?? '';
@@ -1583,7 +1594,7 @@ Fix the code so they pass, then call finish again.`,
     if (!a.ratchetWarned && a.ratchet.length) {
       const { root } = a.deps;
       const now = { cmd: a.check, files: checkFiles(root, a.base, takeCheckpoint(root, a.base)) };
-      const bad = await failingEntries(root, a.ratchet, now, a.deps.checkTimeoutMs ?? 180_000);
+      const bad = await failingEntries(root, a.ratchet, now, within(a.deadline, a.deps.checkTimeoutMs ?? 180_000));
       if (bad.length) {
         a.ratchetWarned = true;
         a.deep = true;
