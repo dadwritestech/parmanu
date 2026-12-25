@@ -1,7 +1,7 @@
 import { isDestructive } from '../signals/destructive';
 import { fsSearchRefusal, searchesWholeFilesystem } from './bash';
 import { killTree } from './procs';
-import { cleanEnv, shellArgv } from './shell';
+import { cleanEnv, execPrefix, plainExit, shellArgv } from './shell';
 import { ToolError, type Tool } from './types';
 
 /** Most output a job keeps; older output is dropped from the front. */
@@ -26,7 +26,7 @@ export type Spawn = (cmd: string, cwd: string) => { pid: number; streams: Readab
 
 const hostSpawn: Spawn = (cmd, cwd) => {
   const env = cleanEnv();
-  const p = Bun.spawn(shellArgv(cmd, env), { cwd, env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
+  const p = Bun.spawn(shellArgv(execPrefix(env).length ? cmd : plainExit(cmd), env), { cwd, env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
   return { pid: p.pid, streams: [p.stdout, p.stderr], exited: p.exited };
 };
 

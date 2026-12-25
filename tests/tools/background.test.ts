@@ -63,3 +63,10 @@ describe('background shells', () => {
     expect(job.code).not.toBeNull();
   }, 15_000);
 });
+
+test('a background command ended by a signal is not reported as a pass', async () => {
+  const shells = new BackgroundShells();
+  const job = shells.start('timeout -s KILL 1 sleep 5', process.cwd());
+  for (let i = 0; i < 100 && job.code === null; i++) await Bun.sleep(100);
+  expect(job.code).toBe(137);
+});

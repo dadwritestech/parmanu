@@ -43,6 +43,14 @@ const DEADLINE = 'command -v timeout >/dev/null && exec timeout -k 5 "$0" bash -
 export const pipefail = (cmd: string) => `(set -o pipefail) 2>/dev/null && set -o pipefail
 ${cmd}`;
 
+/**
+ * Makes Windows' bash end with an ordinary exit code when the command was killed. Git bash runs a lone last command in
+ * its own place, and a command ended by signal 9 then ends with status 2304 (9 << 8); Bun keeps the low byte, 0. So a
+ * hanging test under `timeout -s KILL` was recorded as a passing check: qwen3.8-27b lost a 30 minute hono run to it.
+ * An EXIT trap keeps bash alive to report 137. A trailing `exit $?` would end up inside an unfinished heredoc.
+ */
+export const plainExit = (cmd: string) => (process.platform === 'win32' ? `trap 'exit $?' EXIT\n${cmd}` : cmd);
+
 /** Commands longer than this run from a temp script file: Windows' CreateProcess limit is 32,767 characters. */
 export const LONG_CMD = 8_000;
 
@@ -103,7 +111,8 @@ export async function runShell(
   const marked = process.platform === 'win32' && !execPrefix(env).length && !env.ANU_SHELL;
   if (marked) env.ANU_PGFILE = GROUP_FILE;
   const call = `call-${++calls}`;
-  const script = marked ? `echo "$$ ${call}" >>"$ANU_PGFILE" 2>/dev/null\n${cmd}` : cmd;
+  const body = execPrefix(env).length ? cmd : plainExit(cmd);
+  const script = marked ? `echo "$$ ${call}" >>"$ANU_PGFILE" 2>/dev/null\n${body}` : body;
   let argv = shellArgv(script, env, timeoutMs);
   let scriptDir: string | undefined;
   // A model writing a whole file with one heredoc can pass the OS command-line limit (32,767 chars on Windows), and
