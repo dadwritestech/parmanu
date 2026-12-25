@@ -3,6 +3,7 @@ import { type AgentDeps, adaptiveThinkFromEnv, promptModeFromEnv, specAuditFromE
 import { callSiteFromEnv } from '../agent/callsite';
 import { designFromEnv } from '../agent/design';
 import { hangFromEnv } from '../agent/hang';
+import { tidyFromEnv } from '../agent/trial';
 import { lookFromEnv } from '../agent/lookgate';
 import { loopFromEnv } from '../agent/looper';
 import { pageLoadFromEnv } from '../agent/pageload';
@@ -70,6 +71,8 @@ export async function buildAgentDeps(s: AgentSetup): Promise<{ deps: AgentDeps; 
     think: thinkFromEnv(env),
     // The spec audit is on for every real run; ANU_SPEC_AUDIT=0 (e.g. a larger model handing over a specified task) turns it off.
     specAudit: specAuditFromEnv(env),
+    // The model's own trial scripts leave the project when a run ends; ANU_TIDY=0 leaves them.
+    tidy: tidyFromEnv(env),
     // A run that built a web page has it opened and used in a real browser before it may end; ANU_LOOK=1 turns it on.
     look: lookFromEnv(env),
     // A page that throws while loading cannot pass; ANU_PAGELOAD=0 turns this off.

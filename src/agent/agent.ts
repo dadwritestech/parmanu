@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { type Asker, withLedger } from '../ask/asker';
 import { repoOverview } from '../brief/workingset';
 import { trimOutput } from '../capsule/trim';
@@ -44,6 +44,7 @@ import { fullSchemas } from './fullprompt';
 import { DESIGN, DESIGN_SYSTEM, type DesignOpts, Designer, designFromEnv, BUG_NOTE, designMessage, designRequest, parseDesigns } from './design';
 import { BASELINE, FINISH, SET_CHECK } from './tools';
 import { tamperHits } from '../gates/gates';
+import { askTrial, keepIn, moveOut, namesIn, trialFiles } from './trial';
 import { type Budget, budgetFor } from './window';
 import { errorsAtStart, loadMessage, MAX_LOAD_REFUSALS, newErrors, type PageLoad, refusedMessage, worthRestoring } from './pageload';
 import { clipReport, type Look, LOOK_MIN_LEFT_MS, lookMessage, MAX_LOOKS, MAX_STUCK_LOOKS, STUCK_FAILS, pageState, pageToLookAt, worthSending, wrongAt } from './lookgate';
@@ -106,6 +107,12 @@ export interface AgentDeps {
    * task into a test of the end state, and pass it. Undefined is off; the runtime sets it from ANU_SPEC_AUDIT (on).
    */
   specAudit?: boolean;
+  /**
+   * Trial files (trial.ts): when a run ends, move the scripts the model wrote to try things out of the project, into the
+   * run's folder. Undefined is off; the runtime sets it from ANU_TIDY (on). Never in chat, where the next message may
+   * still use them.
+   */
+  tidy?: boolean;
   /**
    * The page walk (lookgate.ts): when the run built a web page, open it in a real browser, use every control, and
    * send the model back with what happened. Undefined is off; the runtime sets it from ANU_LOOK (off).
@@ -256,6 +263,12 @@ interface State {
   lastScore: number;
   /** The task message as first sent (x): every pass starts from it, byte for byte. */
   packet: string;
+  /** For trial.ts: untracked files from before the run, file names the model wrote or used in a command, and its answers. */
+  before: string[];
+  wrote: Set<string>;
+  ran: Set<string>;
+  trialAsked: string[] | null;
+  keep: string[];
 }
 
 const persisted = (a: State) => ({
@@ -285,6 +298,11 @@ const persisted = (a: State) => ({
   loopPass: a.looper?.pass,
   loopNote: a.looper?.note,
   packet: a.packet,
+  before: a.before,
+  wrote: [...a.wrote],
+  ran: [...a.ran],
+  trialAsked: a.trialAsked,
+  keep: a.keep,
 });
 
 function makeCtx(deps: AgentDeps, asker: Asker): ToolContext {
@@ -429,6 +447,11 @@ function newState(deps: AgentDeps, session: Session, task: string, base: string)
     })(),
     lastScore: -1,
     packet: '',
+    before: deps.tidy ? changedFiles(deps.root, base).filter((f) => fileAtRef(deps.root, base, f) === null) : [],
+    wrote: new Set(),
+    ran: new Set(),
+    trialAsked: null,
+    keep: [],
   };
 }
 
@@ -503,6 +526,12 @@ function restoreState(a: State, st: Persisted): void {
   a.checkTurn = st.checkTurn ?? null;
   a.fixTurn = st.fixTurn ?? null;
   a.sent = st.sent ?? [];
+  // A session saved before these were kept: every new file counts as the user's.
+  a.before = st.before ?? a.before;
+  a.wrote = new Set(st.wrote ?? []);
+  a.ran = new Set(st.ran ?? []);
+  a.trialAsked = st.trialAsked ?? null;
+  a.keep = st.keep ?? [];
   a.packet = st.packet ?? taskMessage(a.task, repoOverview(a.deps.root, 1500), a.deps.window) + projectCheckNote(a.deps) + planNote(a.deps.plan);
   if (a.looper) {
     a.looper.pass = st.loopPass ?? 1;
@@ -732,11 +761,11 @@ async function lookVerdict(a: State, verified: boolean): Promise<{ hard: string[
   }
 }
 
-/** Everything that may send a run back when it would end done: what the page really does, then the spec audit. */
+/** Everything that may send a run back when it would end done: what the page really does, then the spec audit, then its trial files. */
 async function endBlocks(a: State): Promise<string | null> {
   const look = await lookBlocks(a);
   const audit = specAuditBlocks(a);
-  return [look, audit].filter(Boolean).join('\n\n') || null;
+  return [look, audit].filter(Boolean).join('\n\n') || trialBlocks(a);
 }
 
 export const OUTPUT_CUT = (cap: number, next: number) =>
@@ -1423,6 +1452,44 @@ async function maybeCompact(a: State, level: 'soft' | 'hard'): Promise<void> {
   await compact(a, level);
 }
 
+/** This run's trial files, less those the model said to keep. */
+function trials(a: State): { sure: string[]; ask: string[] } {
+  if (!a.deps.tidy || a.deps.chat) return { sure: [], ask: [] };
+  const t = trialFiles({ root: a.deps.root, base: a.base, before: a.before, request: a.guardText, wrote: a.wrote, ran: a.ran });
+  const kept = (f: string) => a.keep.some((k) => k === f || k === basename(f) || k.endsWith(`/${f}`));
+  return { sure: t.sure.filter((f) => !kept(f)), ask: t.ask.filter((f) => !kept(f)) };
+}
+
+/** Once per run, where it would end done: names the scripts that will be moved out, so the model can keep a real one. */
+function trialBlocks(a: State): string | null {
+  if (a.trialAsked) return null;
+  const { ask } = trials(a);
+  if (!ask.length) return null;
+  a.trialAsked = ask;
+  a.idle = 0;
+  a.deps.ledger.append('trial_ask', { turn: a.turn, files: ask });
+  return askTrial(ask);
+}
+
+/** The last step of a run, after every check: moves its trial files out. Returns the line for the summary. */
+function tidyUp(a: State): string {
+  const t = trials(a);
+  const files = [...t.sure, ...t.ask.filter((f) => a.trialAsked?.includes(f))];
+  if (!files.length) return '';
+  const to = join(dirname(a.deps.sessionPath), 'trial-files');
+  const moved = moveOut(a.deps.root, to, files);
+  if (!moved.length) return '';
+  a.deps.ledger.append('trial_files', { turn: a.turn, moved });
+  // A resumed session must not run a check whose script is gone, nor bring the files back with an old state.
+  for (const cp of [a.green, a.loaded, a.handin?.cp]) if (cp) for (const f of moved) delete cp.files[f];
+  if (a.check && moved.some((f) => a.check!.includes(basename(f)))) {
+    a.check = null;
+    a.green = null;
+    a.lastCheck = null;
+  }
+  return `\n(Moved ${moved.length === 1 ? 'a trial file' : 'trial files'} out of the project: ${moved.join(', ')}. Now in ${to.replaceAll('\\', '/')}.)`;
+}
+
 async function end(a: State, summary: string, why: 'finish' | 'idle' | 'limit' | 'stated'): Promise<RunResult> {
   const { root } = a.deps;
   if (a.race && a.deps.projectVerify && (await projectRun(a)).code !== 0) {
@@ -1471,10 +1538,11 @@ async function end(a: State, summary: string, why: 'finish' | 'idle' | 'limit' |
     verified = false;
     summary = `${summary}\n(${broken.page} is broken; it throws while loading:\n${broken.errors.slice(0, 3).map((e) => `- ${e}`).join('\n')})`;
   }
+  const checked = Boolean(a.check || a.deps.projectVerify);
+  summary += tidyUp(a);
   a.session.setState(persisted(a));
   // With a check, the check decides: a run that changed files but leaves the check failing has failed, whatever the
   // model said in finish. Without one, a change is the only evidence there is.
-  const checked = Boolean(a.check || a.deps.projectVerify);
   const status: RunStatus = verified || (!checked && !broken && changedFiles(root, a.base).length) ? 'done' : 'failed';
   a.deps.ledger.append('end', { why, verified });
   return result(a, status, verified, summary);
@@ -1482,6 +1550,7 @@ async function end(a: State, summary: string, why: 'finish' | 'idle' | 'limit' |
 
 async function tryFinish(a: State, call: ToolCall): Promise<{ done: boolean; out: string }> {
   const summary = String(call.args.summary ?? '').trim() || 'finished';
+  if (a.trialAsked) a.keep = keepIn(summary);
   const broken = await brokenPage(a);
   if (broken && a.loadRefused < MAX_LOAD_REFUSALS) {
     a.loadRefused++;
@@ -1675,6 +1744,8 @@ async function loop(a: State): Promise<RunResult> {
       if (refused !== null) refusedCalls++;
       else otherCalls++;
       const wpath = call.name === 'write' && typeof call.args.path === 'string' ? call.args.path : null;
+      if (wpath !== null) a.wrote.add(basename(wpath.replaceAll('\\', '/')));
+      if (typeof call.args.cmd === 'string') for (const n of namesIn(call.args.cmd)) a.ran.add(n);
       const blockedWrite = wpath !== null ? a.thrash.refuseWrite(wpath, a.turn) : null;
       const existed = wpath !== null && existsSync(join(a.deps.root, wpath));
       const snap = refused === null && blockedWrite === null && MUTATES.has(call.name) ? snapshotChanged(a) : null;

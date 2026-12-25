@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { nulToDevNull } from './devnull';
 import { GROUP_FILE, groupOfCall, killTree, trackPid, untrackPid } from './procs';
 import { withPython3 } from './python';
 
@@ -50,8 +51,9 @@ export function shellArgv(cmd: string, env: Record<string, string | undefined> =
   const pre = execPrefix(env);
   if (pre.length && timeoutMs) return [...pre, 'bash', '-c', DEADLINE, String(Math.max(1, Math.ceil(timeoutMs / 1000))), cmd];
   if (pre.length) return [...pre, 'bash', '-c', cmd];
-  if (env.ANU_SHELL) return [env.ANU_SHELL, '-c', cmd];
-  return process.platform === 'win32' ? ['bash', '-c', cmd] : ['sh', '-c', cmd];
+  const local = nulToDevNull(cmd);
+  if (env.ANU_SHELL) return [env.ANU_SHELL, '-c', local];
+  return process.platform === 'win32' ? ['bash', '-c', local] : ['sh', '-c', local];
 }
 
 /** How long to wait for more output once the shell itself has exited, and the most that wait may add up to. */
@@ -110,7 +112,7 @@ export async function runShell(
   if (script.length > LONG_CMD && !execPrefix(env).length) {
     scriptDir = mkdtempSync(join(tmpdir(), 'anu-cmd-'));
     const file = join(scriptDir, 'cmd.sh').replaceAll('\\', '/');
-    writeFileSync(file, script);
+    writeFileSync(file, nulToDevNull(script));
     argv = [argv[0]!, file];
   }
   const cleanup = () => {

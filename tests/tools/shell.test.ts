@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
+import { readdirSync } from 'node:fs';
 import { bashTool, hostGit } from '../../src/tools/bash';
 import { killStrays } from '../../src/tools/procs';
+import { nulToDevNull } from '../../src/tools/devnull';
 import { cleanEnv, pipefail, runShell, STILL_RUNNING } from '../../src/tools/shell';
 import { makeCtx } from '../helpers/ctx';
 import { makeRepo } from '../helpers/repo';
@@ -116,3 +118,28 @@ test('a timeout ends what the command started in the background', async () => {
   await Bun.sleep(8_000);
   expect(await Bun.file(`${root}/survived.txt`).exists()).toBe(false);
 }, 30_000);
+
+test('nulToDevNull: cmd-style redirections go to /dev/null, everything else stays', () => {
+  const w = (s: string) => nulToDevNull(s, 'win32');
+  expect(w('cd x 2>nul & git status >NUL 2>&1')).toBe('cd x 2>/dev/null & git status >/dev/null 2>&1');
+  expect(w('a > nul; b &>nul; c >>nul|d')).toBe('a > /dev/null; b &>/dev/null; c >>/dev/null|d');
+  for (const same of [
+    'cmd /c "dir > nul"',
+    "echo '2>nul'",
+    'echo a >nul.txt',
+    'echo a > nullfile',
+    'echo a \\>nul',
+    '# x >nul',
+    "cat <<'EOF' > a.bat\ndir >nul\nEOF",
+  ])
+    expect(w(same)).toBe(same);
+  expect(w("cat <<'EOF' > a.bat\ndir >nul\nEOF\nls 2>nul")).toBe("cat <<'EOF' > a.bat\ndir >nul\nEOF\nls 2>/dev/null");
+  expect(nulToDevNull('a 2>nul', 'linux')).toBe('a 2>nul');
+});
+
+test.if(process.platform === 'win32')('a command with 2>nul leaves no file called nul, short or long', async () => {
+  const root = makeRepo({});
+  await runShell('ls nope 2>nul', root, 10_000);
+  await runShell(`# ${'x'.repeat(9000)}\nls nope 2>nul`, root, 10_000);
+  expect(readdirSync(root)).not.toContain('nul');
+});
