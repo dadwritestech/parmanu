@@ -44,6 +44,7 @@ import { fullSchemas } from './fullprompt';
 import { DESIGN, DESIGN_SYSTEM, type DesignOpts, Designer, designFromEnv, BUG_NOTE, designMessage, designRequest, parseDesigns } from './design';
 import { BASELINE, FINISH, SET_CHECK } from './tools';
 import { tamperHits } from '../gates/gates';
+import { prove } from './prove';
 import { askTrial, keepIn, moveOut, namesIn, projectTouched, trialFiles } from './trial';
 import { type Budget, budgetFor } from './window';
 import { CASES, CASES_NOW, CASES_SYSTEM, casesNote, casesRequest, parseCases } from './cases';
@@ -116,6 +117,11 @@ export interface AgentDeps {
    * task into a test of the end state, and pass it. Undefined is off; the runtime sets it from ANU_SPEC_AUDIT (on).
    */
   specAudit?: boolean;
+  /**
+   * The finish rule (prove.ts): before the run may end done, run the project's whole test command and send the model
+   * back if it broke something, added no test, or added one that passes on the original code too. Never in chat.
+   */
+  prove?: boolean;
   /**
    * Trial files (trial.ts): when a run ends, move the scripts the model wrote to try things out of the project, into the
    * run's folder. Undefined is off; the runtime sets it from ANU_TIDY (on). Never in chat, where the next message may
@@ -317,6 +323,10 @@ interface State {
   wrapped: boolean;
   /** Start reminders passed or sent so far. */
   startNudges: number;
+  /** The finish rule: the changes it has judged, the times it sent the run back, and its results on the original code. */
+  proved: string[];
+  proveBacks: number;
+  proveOriginal: Map<string, ShellResult>;
 }
 
 const persisted = (a: State) => ({
@@ -362,6 +372,8 @@ const persisted = (a: State) => ({
   checkAsked: [...a.checkAsked],
   wrapped: a.wrapped,
   startNudges: a.startNudges,
+  proved: a.proved,
+  proveBacks: a.proveBacks,
 });
 
 /**
@@ -517,7 +529,7 @@ function newState(deps: AgentDeps, session: Session, task: string, base: string)
     })(),
     lastScore: -1,
     packet: '',
-    before: deps.tidy || deps.review || deps.checks || deps.startNudge ? changedFiles(deps.root, base).filter((f) => fileAtRef(deps.root, base, f) === null) : [],
+    before: deps.tidy || deps.prove || deps.review || deps.checks || deps.startNudge ? changedFiles(deps.root, base).filter((f) => fileAtRef(deps.root, base, f) === null) : [],
     wrote: new Set(),
     ran: new Set(),
     trialAsked: null,
@@ -534,6 +546,9 @@ function newState(deps: AgentDeps, session: Session, task: string, base: string)
     checkAsked: new Set(),
     wrapped: false,
     startNudges: 0,
+    proved: [],
+    proveBacks: 0,
+    proveOriginal: new Map(),
   };
 }
 
@@ -626,6 +641,8 @@ function restoreState(a: State, st: Persisted): void {
   a.checkAsked = new Set(st.checkAsked ?? []);
   a.wrapped = st.wrapped ?? false;
   a.startNudges = st.startNudges ?? 0;
+  a.proved = st.proved ?? [];
+  a.proveBacks = st.proveBacks ?? 0;
   a.packet = st.packet ?? taskMessage(a.task, repoOverview(a.deps.root, 1500), a.deps.window) + projectCheckNote(a.deps) + planNote(a.deps.plan);
   if (a.looper) {
     a.looper.pass = st.loopPass ?? 1;
@@ -666,6 +683,7 @@ export async function continueAgent(deps: AgentDeps, message: string, images?: I
   a.callsSinceChange.clear();
   a.nudged = false;
   a.finishRejected = false;
+  a.proveBacks = 0;
   a.audit = null;
   a.looks = 0;
   a.lookedAt = '';
@@ -1145,11 +1163,47 @@ async function clockNotes(a: State): Promise<string | null> {
   return [types, review].filter(Boolean).join('\n\n') || null;
 }
 
-/** Everything that may send a run back when it would end done: what the page really does, then the spec audit, then its trial files, then the project's own checks, then the fresh reviewer. */
+/** Times the finish rule may send one run back, and the longest one look may take. */
+const PROVE_BACKS = 3;
+const PROVE_MS = 420_000;
+
+/** The finish rule, once per version of the change. Null when it holds, cannot be judged, or was refused often enough. */
+async function proveBlocks(a: State): Promise<string | null> {
+  const { deps } = a;
+  if (!deps.prove || deps.chat || a.proveBacks >= PROVE_BACKS) return null;
+  const version = String(Bun.hash(diffNow(a)));
+  if (a.proved.includes(version)) return null;
+  a.proved.push(version);
+  const budgetMs = Math.min(PROVE_MS, (a.deadline - Date.now()) / 3);
+  if (budgetMs < 15_000) {
+    deps.ledger.append('prove', { turn: a.turn, verdict: 'skipped', why: 'too little time left' });
+    return null;
+  }
+  const t = trials(a);
+  const t0 = Date.now();
+  const r = await prove({
+    root: deps.root,
+    base: a.base,
+    aside: [...t.sure, ...t.ask],
+    before: a.before,
+    backup: join(dirname(deps.sessionPath), 'prove-backup'),
+    budgetMs,
+    original: a.proveOriginal,
+    run: (cmd, ms) => runShell(pipefail(cmd), deps.root, ms),
+  });
+  deps.ledger.append('prove', { turn: a.turn, verdict: r.verdict, why: r.why, ms: Date.now() - t0, steps: r.steps, message: r.message?.slice(0, 3000) });
+  if (!r.message) return null;
+  a.proveBacks++;
+  a.idle = 0;
+  a.deep = true;
+  return r.message;
+}
+
+/** Everything that may send a run back when it would end done: what the page really does, then the spec audit, then its trial files, then the project's own checks, then the finish rule, then the fresh reviewer. */
 async function endBlocks(a: State): Promise<string | null> {
   const look = await lookBlocks(a);
   const audit = specAuditBlocks(a);
-  return [look, audit].filter(Boolean).join('\n\n') || trialBlocks(a) || (await checksBlock(a)) || reviewBlocks(a);
+  return [look, audit].filter(Boolean).join('\n\n') || trialBlocks(a) || (await checksBlock(a)) || (await proveBlocks(a)) || reviewBlocks(a);
 }
 
 export const OUTPUT_CUT = (cap: number, next: number) =>

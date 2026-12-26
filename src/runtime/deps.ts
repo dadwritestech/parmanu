@@ -11,6 +11,7 @@ import { startNudgeFromEnv } from '../agent/startnudge';
 import { lookFromEnv } from '../agent/lookgate';
 import { loopFromEnv } from '../agent/looper';
 import { pageLoadFromEnv } from '../agent/pageload';
+import { proveFromEnv } from '../agent/prove';
 import { restartFromEnv } from '../agent/restart';
 import { whyFromEnv } from '../agent/why';
 import { detectWindow } from '../agent/window';
@@ -76,6 +77,8 @@ export async function buildAgentDeps(s: AgentSetup): Promise<{ deps: AgentDeps; 
     think: thinkFromEnv(env),
     // The spec audit is on for every real run; ANU_SPEC_AUDIT=0 (e.g. a larger model handing over a specified task) turns it off.
     specAudit: specAuditFromEnv(env),
+    // Nothing broken, and a test that shows the fix, before a run may end; ANU_PROVE=1 turns it on.
+    prove: proveFromEnv(env),
     // The model's own trial scripts leave the project when a run ends; ANU_TIDY=0 leaves them.
     tidy: tidyFromEnv(env),
     // The project's own type check and tests run before a run may end; ANU_CHECKS=1 turns it on.

@@ -61,7 +61,7 @@ export interface ChecksResult {
   steps: { cmd: string; code: number; ms: number }[];
 }
 
-const PROSE = /\.(md|mdx|txt|rst|adoc)$/i;
+export const PROSE = /\.(md|mdx|txt|rst|adoc)$/i;
 const LINT = /lint|format|fmt|prettier|biome/i;
 const BUILD = /build|compile/i;
 const TYPES = /\b(tsc|tsgo|vue-tsc|svelte-check)\b/;
@@ -158,7 +158,7 @@ export function typeSteps(root: string, changed: string[]): Step[] {
   return out.map((cmd) => ({ cmd, kind: 'types' }));
 }
 
-const plain = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '').replace(/\r/g, '');
+export const plain = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '').replace(/\r/g, '');
 
 /** Everything a runner, type checker or linter names as failing, without line numbers, which any edit moves. */
 export function failures(out: string, root = ''): Set<string> {
@@ -197,7 +197,7 @@ export function failures(out: string, root = ''): Set<string> {
 }
 
 /** Puts files into another state (null: absent) while `during` runs, then writes back exactly what was there. */
-async function swapped<T>(root: string, backup: string, to: Map<string, Uint8Array | null>, during: () => Promise<T>): Promise<T> {
+export async function swapped<T>(root: string, backup: string, to: Map<string, Uint8Array | null>, during: () => Promise<T>): Promise<T> {
   const put = (at: string, f: string, bytes: Uint8Array | null) => {
     const p = join(at, f);
     if (bytes === null) rmSync(p, { force: true });
@@ -219,14 +219,14 @@ async function swapped<T>(root: string, backup: string, to: Map<string, Uint8Arr
 }
 
 /** A file's bytes at a commit: `git show` read as text would change a file that is not UTF-8. */
-function bytesAt(root: string, base: string, f: string): Uint8Array | null {
+export function bytesAt(root: string, base: string, f: string): Uint8Array | null {
   const p = Bun.spawnSync(['git', '-c', 'core.autocrlf=false', 'show', `${base}:${f}`], { cwd: root, stdout: 'pipe', stderr: 'ignore' });
   return p.exitCode === 0 ? new Uint8Array(p.stdout) : null;
 }
 
-const list = (xs: string[], n = 15) => xs.slice(0, n).map((x) => `  ${x.length > 300 ? `${x.slice(0, 300)}[...]` : x}`).join('\n') + (xs.length > n ? `\n  [${xs.length - n} more]` : '');
-const tail = (s: string, n: number) => (s.length > n ? `[...]\n${s.slice(-n)}` : s).trim();
-const shown = (c: string) => c.replace(BIN, 'npx ').replace(MYPY, 'python -m mypy').replace(PYTEST, 'python -m pytest');
+export const list = (xs: string[], n = 15) => xs.slice(0, n).map((x) => `  ${x.length > 300 ? `${x.slice(0, 300)}[...]` : x}`).join('\n') + (xs.length > n ? `\n  [${xs.length - n} more]` : '');
+export const tail = (s: string, n: number) => (s.length > n ? `[...]\n${s.slice(-n)}` : s).trim();
+export const shown = (c: string) => c.replace(BIN, 'npx ').replace(MYPY, 'python -m mypy').replace(PYTEST, 'python -m pytest');
 
 /** Runs the checks on the project as it is, and what failed again on the original code. */
 export async function projectChecks(p: ChecksInput): Promise<ChecksResult> {
