@@ -16,7 +16,7 @@ export type SessionRecord =
 
 /** About 3.2 characters per token for code and logs; slightly high on purpose, so budgets err on the safe side. */
 export const estimate = (m: Message) =>
-  Math.ceil((m.content.length + (m.toolCalls ? JSON.stringify(m.toolCalls).length : 0)) / 3.2) + 6;
+  Math.ceil((m.content.length + (m.reasoning?.length ?? 0) + (m.toolCalls ? JSON.stringify(m.toolCalls).length : 0)) / 3.2) + 6;
 
 export class Session {
   messages: Message[] = [];
@@ -164,7 +164,8 @@ export function pruneHistory(messages: Message[], keepTurns = 3, lim: PruneLimit
       return { ...m, content: `${head}\n[... ${m.content.length - head.length - tail.length} characters cut ...]\n${tail}` };
     }
     if (m.role !== 'assistant') return m;
-    let out: Message = m;
+    const { reasoning: _old, ...rest } = m;
+    let out: Message = m.reasoning ? rest : m;
     if (m.content.length > lim.proseChars) out = { ...out, content: cutHead(m.content, Math.floor(lim.proseChars * 0.8), 'earlier reasoning') };
     if (m.toolCalls?.some((c) => Object.values(c.args).some((v) => typeof v === 'string' && v.length > lim.argChars))) {
       out = {

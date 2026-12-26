@@ -46,10 +46,11 @@ function toWire(m: Message): Record<string, unknown> {
     return {
       role: 'assistant',
       content: m.content || null,
+      ...(m.reasoning ? { reasoning_content: m.reasoning } : {}),
       tool_calls: m.toolCalls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } })),
     };
   }
-  return { role: m.role, content: withImages(m) };
+  return { role: m.role, content: withImages(m), ...(m.role === 'assistant' && m.reasoning ? { reasoning_content: m.reasoning } : {}) };
 }
 
 /** The message's text, or OpenAI content parts (text, then each image as a data URL) when it carries images. */
@@ -156,6 +157,7 @@ export class OpenAIClient implements LLM {
     const t = json?.timings;
     return {
       content,
+      ...(reasoning && !reasoning.includes('<tool_call>') ? { reasoning } : {}),
       toolCalls,
       parseFailures,
       truncated: cut,

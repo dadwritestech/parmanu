@@ -72,6 +72,11 @@ export interface AgentDeps {
   think?: { deep: number; routine: number };
   /** Adaptive thinking: deep turns ask the model to think, routine turns ask it not to. Undefined reads ANU_ADAPTIVE_THINK. */
   adaptiveThink?: boolean;
+  /**
+   * Lean run: the model keeps its own earlier thinking, and the harness stops steering it (no stall or thrash notes,
+   * no early compaction). The runtime also turns the design switch and the spec audit off. Undefined reads ANU_LEAN.
+   */
+  lean?: boolean;
   /** A check run longer than this gets one note asking for a faster check. */
   slowCheckMs?: number;
   /** The project's own test command (verify in anu.toml). A failing finish is sent back once with its output. */
@@ -623,7 +628,7 @@ export function outCap(a: Pick<State, 'budget' | 'outRaised' | 'session' | 'deps
 
 /** ANU_SPEC_AUDIT=0 turns the spec audit off, e.g. for a larger model that hands over a task it has already specified. */
 export function specAuditFromEnv(env: Record<string, string | undefined>): boolean {
-  return env.ANU_SPEC_AUDIT !== '0';
+  return env.ANU_SPEC_AUDIT !== '0' && !leanFromEnv(env);
 }
 
 export const SPEC_AUDIT = (checked: boolean) => `SPEC AUDIT before finishing. ${checked ? 'Your check passes, but it only proves what it tests.' : 'You have no check yet, so nothing proves the work.'}
@@ -951,6 +956,14 @@ const diffNow = (a: State) => {
 export const DEFAULT_THINK = { deep: 4096, routine: 384 };
 
 /**
+ * ANU_LEAN=1. On real projects parmanu scored below a plain agent on the 27B, the 35B and Muse. The plain agent sent
+ * earlier thinking back and never capped it; parmanu dropped it from every reply and interrupted every run.
+ */
+export const leanFromEnv = (env: Record<string, string | undefined>): boolean => env.ANU_LEAN === '1';
+/** Below the output limit, so a reply that thinks this long still has room to act. */
+export const LEAN_THINK = { deep: 10_000, routine: 10_000 };
+
+/**
  * ANU_ADAPTIVE_THINK=1: a model served with reasoning off (the 9B preset) never thinks, not even when planning a fix
  * after a failure. The persistent 9B failures (go/bowling, java/pov, rust/doubly-linked-list) are logic errors the
  * model repeats; adaptive thinking spends tokens only on the turns already marked deep.
@@ -962,7 +975,7 @@ export function adaptiveThinkFromEnv(env: Record<string, string | undefined>): b
 /** ANU_THINK="deep,routine" overrides the budgets, for A/B runs. */
 export function thinkFromEnv(env: Record<string, string | undefined>): { deep: number; routine: number } {
   const [d, r] = (env.ANU_THINK ?? '').split(',').map((x) => Number(x.trim()));
-  return d > 0 && r > 0 ? { deep: d, routine: r } : DEFAULT_THINK;
+  return d > 0 && r > 0 ? { deep: d, routine: r } : leanFromEnv(env) ? LEAN_THINK : DEFAULT_THINK;
 }
 
 /**
@@ -1626,7 +1639,8 @@ async function loop(a: State): Promise<RunResult> {
   // Looped passes keep turns short and fast, so 150 turns ran out before the clock (9B loop r2 go/forth: 455 s of 600).
   // The clock is the limit; 400 only stops a runaway.
   const maxTurns = deps.maxTurns ?? (a.looper ? 400 : 150);
-  const think = deps.think ?? DEFAULT_THINK;
+  const lean = deps.lean ?? leanFromEnv(process.env);
+  const think = deps.think ?? (lean ? LEAN_THINK : DEFAULT_THINK);
   const adaptive = deps.adaptiveThink ?? adaptiveThinkFromEnv(process.env);
   const doneAfter = deps.doneAfter ?? 3;
 
@@ -1703,7 +1717,7 @@ async function loop(a: State): Promise<RunResult> {
         session.push({ role: 'user', content: OUTPUT_CUT(cap, next) });
         continue;
       }
-      session.push({ role: 'assistant', content: r.content });
+      session.push({ role: 'assistant', content: r.content, ...(lean && r.reasoning ? { reasoning: r.reasoning } : {}) });
       // In chat a plain answer with no file edited this turn is the reply to the user: the user speaks next.
       if (deps.chat && !r.parseFailures && !a.ctx.edits.some((e) => e.ok)) {
         if (!r.content.trim() && a.noCall < 2) {
@@ -1736,7 +1750,7 @@ async function loop(a: State): Promise<RunResult> {
       continue;
     }
     a.noCall = 0;
-    session.push({ role: 'assistant', content: r.content, toolCalls: r.toolCalls });
+    session.push({ role: 'assistant', content: r.content, toolCalls: r.toolCalls, ...(lean && r.reasoning ? { reasoning: r.reasoning } : {}) });
 
     const diffBefore = diffNow(a);
     const outs = new Map<string, string>();
@@ -1860,7 +1874,7 @@ async function loop(a: State): Promise<RunResult> {
       session.push({ role: 'user', content: STUCK_NOTE(a.refusedTurns, failing) });
       deps.ledger.append('nudge', { turn: a.turn, text: 'stuck: refused repeats' });
     }
-    const stall = stallNote({ turn: a.turn, checkTurn: a.checkTurn, fixTurn: a.fixTurn, green: Boolean(a.green), sent: a.sent });
+    const stall = lean ? null : stallNote({ turn: a.turn, checkTurn: a.checkTurn, fixTurn: a.fixTurn, green: Boolean(a.green), sent: a.sent });
     if (stall) {
       session.push({ role: 'user', content: stall });
       deps.ledger.append('nudge', { turn: a.turn, text: stall.slice(0, 80) });
@@ -1879,7 +1893,7 @@ async function loop(a: State): Promise<RunResult> {
       thrash: stuck,
     });
     if (restart) await restartPass(a);
-    const thrash = restart || switched ? null : thrashNote(a);
+    const thrash = restart || switched || lean ? null : thrashNote(a);
     if (thrash) session.push({ role: 'user', content: thrash });
     if (a.failsUnseen >= STUCK_FAILS && a.stuckLooks < MAX_STUCK_LOOKS) {
       const look = await lookBlocks(a, true);
@@ -1893,7 +1907,7 @@ async function loop(a: State): Promise<RunResult> {
     // Chat: what the user typed during this step goes in before the next model call.
     for (const text of deps.steer?.() ?? []) session.push({ role: 'user', content: text });
     session.setState(persisted(a));
-    await maybeCompact(a, 'soft');
+    if (!lean) await maybeCompact(a, 'soft');
   }
   return end(a, `Stopped: used all ${maxTurns} turns.`, 'limit');
 }

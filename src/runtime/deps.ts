@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { type AgentDeps, adaptiveThinkFromEnv, promptModeFromEnv, specAuditFromEnv, thinkFromEnv } from '../agent/agent';
+import { type AgentDeps, adaptiveThinkFromEnv, leanFromEnv, promptModeFromEnv, specAuditFromEnv, thinkFromEnv } from '../agent/agent';
 import { callSiteFromEnv } from '../agent/callsite';
 import { designFromEnv } from '../agent/design';
 import { hangFromEnv } from '../agent/hang';
@@ -40,7 +40,8 @@ export function harnessFromEnv(env: Env): Partial<AgentDeps> {
     promptMode: promptModeFromEnv(env),
     loop: loopFromEnv(env),
     restart: restartFromEnv(env),
-    design: designFromEnv(env),
+    lean: leanFromEnv(env),
+    design: leanFromEnv(env) ? null : designFromEnv(env),
     callsite: callSiteFromEnv(env),
     hang: hangFromEnv(env),
     why: whyFromEnv(env),

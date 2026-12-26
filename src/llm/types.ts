@@ -17,6 +17,8 @@ export interface Message {
   content: string;
   toolCalls?: ToolCall[];
   toolCallId?: string;
+  /** What the model thought before this reply. Kept only on lean runs (ANU_LEAN) and sent back with the history. */
+  reasoning?: string;
   /** Only on user messages the chat sends with pictures; unset everywhere else, so other requests are unchanged. */
   images?: ImagePart[];
 }
@@ -50,6 +52,8 @@ export interface ChatRequest {
 
 export interface ChatResult {
   content: string;
+  /** The model's thinking, when the server returned it apart from the reply. */
+  reasoning?: string;
   toolCalls: ToolCall[];
   usage: { prompt: number; completion: number };
   parseFailures: number;

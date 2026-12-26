@@ -80,6 +80,7 @@ Finer controls for those switches, for tuning and evals:
 | `ANU_RESTART_TOKENS` | `16000` | the conversation must be at least this long before a restart |
 | `ANU_RESTART_MAX` | `2` | restarts per run |
 | `ANU_ADAPTIVE_THINK` | `0` | `1`: on a model served with reasoning off, ask it to think on the turns that plan a fix |
+| `ANU_LEAN` | `0` | `1`: the lean loop, experimental. The model's own reasoning is sent back to it for the rest of the task, it may think up to 10,000 tokens a reply (unless `ANU_THINK` is set), and parmanu steps in less: no notes about long investigating or circling rewrites, no fresh designs, no spec audit, no early compaction. Refused repeats and the finish checks stay. Set `ANU_PROMPT=short` too for the short instructions |
 | `ANU_SPEC_AUDIT` | `1` | `0`: skip the spec audit. With it on, the first time a run would end done the model is sent back once to list each requirement of the task, write a test of its end state, and pass it |
 | `ANU_PLANNER` | unset | a bigger model that writes a plan before the small one builds (`anu -p` and `anu run --agent`; flag `--planner`): a local model id, or `<provider>/<id>` for a paid API. It reads the task and the repository and writes steps, shared names and one check per step, no code. A local planner is unloaded before the builder loads. If it fails, the run goes on without a plan |
 | `ANU_PLAN_FILE` | unset | a plan already written, used instead of asking a planner (flag `--plan-file`) |
