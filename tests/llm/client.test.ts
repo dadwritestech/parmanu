@@ -141,7 +141,7 @@ describe('OpenAIClient', () => {
     await c.chat({ messages: [{ role: 'user', content: 'hi' }], think: false });
     await c.chat({ messages: [{ role: 'user', content: 'hi' }] });
     expect(seen[0].body.chat_template_kwargs).toEqual({ enable_thinking: false });
-    expect(seen[1].body.chat_template_kwargs).toBeUndefined();
+    expect(seen[1].body.chat_template_kwargs).toEqual({ reasoning_effort: 'medium' });
   });
 
   test('think: true turns thinking on for that request, over a server started with reasoning off', async () => {
@@ -258,4 +258,21 @@ describe('OpenAIClient', () => {
       ]);
     }
   });
+});
+
+test('the thinking level goes with every thinking request, follows the request, and is left out when thinking is off', async () => {
+  const seen: Seen[] = [];
+  const c = new OpenAIClient({ baseUrl: 'http://x/v1', profile: profileFor('qwen3.8-27b'), fetchFn: fakeFetch([ok({ content: 'a' }), ok({ content: 'b' }), ok({ content: 'c' })], seen) });
+  const msg = { messages: [{ role: 'user' as const, content: 'hi' }] };
+  await c.chat(msg);
+  await c.chat({ ...msg, effort: 'xhigh' });
+  await c.chat({ ...msg, think: false, effort: 'xhigh' });
+  expect(seen.map((s) => s.body.chat_template_kwargs)).toEqual([{ reasoning_effort: 'medium' }, { reasoning_effort: 'xhigh' }, { enable_thinking: false }]);
+});
+
+test('a model with no level of its own is never sent one', async () => {
+  const seen: Seen[] = [];
+  const c = new OpenAIClient({ baseUrl: 'http://x/v1', profile: profileFor('qwen3.5-9b'), fetchFn: fakeFetch([ok({ content: 'a' })], seen) });
+  await c.chat({ messages: [{ role: 'user', content: 'hi' }], effort: 'low' });
+  expect(seen[0].body.chat_template_kwargs).toBeUndefined();
 });

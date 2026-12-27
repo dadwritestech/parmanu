@@ -44,6 +44,7 @@ anu config            # the settings in effect, and the files they came from
 | `ANU_KEEP_LOADED` | `1` keeps the old local model loaded when you switch models; by default parmanu unloads the one it was using first, so a router in multi-model mode does not hold both |
 | `ANU_CTX` | context window per server slot, in tokens (measured from the server when unset) |
 | `ANU_THINK` | thinking budgets `deep,routine`, default `4096,384` |
+| `ANU_EFFORT` | the thinking level asked of the model itself: `low`, `medium`, `high`, `xhigh`, or `model` to send none. Unset, Qwen3.8 27B gets `medium` (left alone it thinks at `xhigh`, about four times as long) and other models get none. In the chat, a `--thinking` level below medium asks for `low` and one above it for `xhigh`, unless this is set |
 | `ANU_EXEC` | prefix for shell commands, e.g. `docker exec -w /testbed box` |
 | `ANU_SHELL` | the shell commands run in; on Windows parmanu needs Git Bash on PATH, or this pointing at a bash |
 | `ANU_PGFILE` | set by parmanu, not by you: on Windows each Git Bash shell writes its process group there, so a server a command left running with `&` is killed when parmanu exits. When `python3` is missing or only the Microsoft Store alias, shells also get a `python3` that runs the real `python` |

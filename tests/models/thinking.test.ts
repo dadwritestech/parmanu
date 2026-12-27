@@ -45,4 +45,17 @@ describe('thinking levels', () => {
     expect(seen[0]).toEqual({ messages: [], think: false });
     expect(seen[1]).toEqual({ messages: [], thinkBudget: 384 });
   });
+
+  test('LevelLLM passes a level away from medium on to the model, unless ANU_EFFORT decides', async () => {
+    const seen: ChatRequest[] = [];
+    const inner: LLM = {
+      chat: async (r) => {
+        seen.push(r);
+        return { content: '', toolCalls: [], usage: { prompt: 0, completion: 0 }, parseFailures: 0 };
+      },
+    };
+    for (const l of ['low', 'medium', 'high'] as const) await new LevelLLM(inner, () => l).chat({ messages: [] });
+    await new LevelLLM(inner, () => 'high', true).chat({ messages: [] });
+    expect(seen.map((r) => r.effort)).toEqual(['low', undefined, 'xhigh', undefined]);
+  });
 });

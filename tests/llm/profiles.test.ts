@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { profileFor, withEnvTemperature } from '../../src/llm/profiles';
+import { profileFor, withEnvEffort, withEnvTemperature } from '../../src/llm/profiles';
 
 test('gemma gets thinking disabled', () => {
   expect(profileFor('gemma-4-12b').chatTemplateKwargs).toEqual({ enable_thinking: false });
@@ -28,4 +28,19 @@ test('ANU_TEMPERATURE pins the temperature; empty, invalid or out of range keeps
   expect(withEnvTemperature(p, { ANU_TEMPERATURE: '1.0' }).temperature).toBe(1);
   expect(withEnvTemperature(p, { ANU_TEMPERATURE: '0' }).temperature).toBe(0);
   for (const v of [undefined, '', 'x', '3']) expect(withEnvTemperature(p, { ANU_TEMPERATURE: v }).temperature).toBeUndefined();
+});
+
+// Its template thinks at xhigh when no level is sent: one question took 11,304 tokens there and 2,543 at medium.
+test('qwen3.8-27b is asked for medium thinking, other models keep their own', () => {
+  expect(profileFor('qwen3.8-27b-iq4-dflash').chatTemplateKwargs).toEqual({ reasoning_effort: 'medium' });
+  expect(profileFor('qwen4-35b-a3b-ud-q4-k-xl-mtp').chatTemplateKwargs).toBeUndefined();
+});
+
+test('ANU_EFFORT sets the level, "model" sends none, and anything else is ignored', () => {
+  const p = profileFor('qwen3.8-27b-iq4-dflash');
+  expect(withEnvEffort(p, { ANU_EFFORT: 'low' }).chatTemplateKwargs).toEqual({ reasoning_effort: 'low' });
+  expect(withEnvEffort(p, { ANU_EFFORT: 'model' }).chatTemplateKwargs).toEqual({});
+  expect(withEnvEffort(p, { ANU_EFFORT: 'lots' })).toBe(p);
+  expect(withEnvEffort(p, {})).toBe(p);
+  expect(withEnvEffort(profileFor('gemma-4-12b'), { ANU_EFFORT: 'low' }).chatTemplateKwargs).toEqual({ enable_thinking: false, reasoning_effort: 'low' });
 });

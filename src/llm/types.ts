@@ -40,6 +40,8 @@ export interface ChatRequest {
    * true asks it to think even when the server was started with reasoning off (adaptive thinking).
    */
   think?: boolean;
+  /** The thinking level for models whose profile has one; overrides the profile's. */
+  effort?: 'low' | 'xhigh';
   /** Hidden-reasoning tokens allowed for this reply; overrides the profile's budget. */
   thinkBudget?: number;
   /** Cancels the request, so a reply nobody needs any more stops holding a server slot. */

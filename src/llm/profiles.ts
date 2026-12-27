@@ -28,6 +28,8 @@ const OVERRIDES: Array<[RegExp, Partial<Profile>]> = [
   [/^gemma/i, { chatTemplateKwargs: { enable_thinking: false } }],
   [/qwen3\.6-35b/i, { timeoutMs: 300_000 }],
   [/27b|31b/i, { timeoutMs: 600_000 }],
+  // Its template thinks at xhigh when no level is sent, which took over four times the tokens of medium.
+  [/qwen3\.8-27b/i, { chatTemplateKwargs: { reasoning_effort: 'medium' } }],
   // Large models handle long context well; trimming history at 6k made them re-read the same files every few turns.
   [/(?<![\d.])(2[4-9]|[3-9]\d|\d{3})b/i, { ctxTarget: 24_000 }],
 ];
@@ -43,4 +45,17 @@ export function withEnvTemperature(p: Profile, env: Record<string, string | unde
   const raw = env.ANU_TEMPERATURE;
   const t = Number(raw);
   return raw !== undefined && raw.trim() !== '' && Number.isFinite(t) && t >= 0 && t <= 2 ? { ...p, temperature: t } : p;
+}
+
+const EFFORTS = ['low', 'medium', 'high', 'xhigh'];
+
+/** Whether ANU_EFFORT names something to do; it then wins over the chat's thinking level. */
+export const hasEnvEffort = (env: Record<string, string | undefined>): boolean =>
+  env.ANU_EFFORT === 'model' || EFFORTS.includes(env.ANU_EFFORT ?? '');
+
+/** ANU_EFFORT sets the thinking level the model's chat template is asked for; "model" leaves it to the template. */
+export function withEnvEffort(p: Profile, env: Record<string, string | undefined>): Profile {
+  if (!hasEnvEffort(env)) return p;
+  const { reasoning_effort: _own, ...rest } = p.chatTemplateKwargs ?? {};
+  return { ...p, chatTemplateKwargs: env.ANU_EFFORT === 'model' ? rest : { ...rest, reasoning_effort: env.ANU_EFFORT } };
 }

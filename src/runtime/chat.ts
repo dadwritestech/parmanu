@@ -12,7 +12,7 @@ import { Ledger, type LedgerRecord, newRunId } from '../ledger/ledger';
 import { AbortableLLM } from '../llm/abortable';
 import { AnthropicClient } from '../llm/anthropic';
 import { OpenAIClient } from '../llm/client';
-import { type Profile, withEnvTemperature } from '../llm/profiles';
+import { hasEnvEffort, type Profile, withEnvEffort, withEnvTemperature } from '../llm/profiles';
 import { listLocal, unloadLocal } from '../models/local';
 import { makeClient, profileForModel } from '../models/make';
 import { keyFor, loadRegistry, type ModelDef, type Registry, resolveModel } from '../models/registry';
@@ -569,12 +569,12 @@ export class ChatRuntime {
       }
       this.lastLocal = r.model.id;
     }
-    const profile = withEnvTemperature(profileForModel(r.model), o.env);
+    const profile = withEnvEffort(withEnvTemperature(profileForModel(r.model), o.env), o.env);
     const inner = o.makeLLM
       ? o.makeLLM(profile, baseUrl, apiKey)
       : makeClient({ ...r.provider, baseUrl }, r.model, apiKey ?? null, profile, o.env);
     if (inner instanceof OpenAIClient || inner instanceof AnthropicClient) inner.onDelta = (d) => this.emit({ t: 'delta', ...d });
-    const llm = new AbortableLLM(new LevelLLM(inner, () => this.level));
+    const llm = new AbortableLLM(new LevelLLM(inner, () => this.level, hasEnvEffort(o.env)));
     const ledger = new Ledger(join(this.runDir(), 'ledger.jsonl'));
     ledger.onAppend((rec) => {
       this.emit({ t: 'ledger', r: rec });
@@ -821,9 +821,9 @@ export class ChatRuntime {
     const local = r.providerName === 'local';
     const baseUrl = local ? o.baseUrl : r.provider.baseUrl;
     const apiKey = local ? o.apiKey : (keyFor(o.env, this.reg(), r.providerName) ?? undefined);
-    const profile = withEnvTemperature(profileForModel(r.model), o.env);
+    const profile = withEnvEffort(withEnvTemperature(profileForModel(r.model), o.env), o.env);
     const inner = o.makeLLM ? o.makeLLM(profile, baseUrl, apiKey) : makeClient({ ...r.provider, baseUrl }, r.model, apiKey ?? null, profile, o.env);
-    const llm = new AbortableLLM(new LevelLLM(inner, () => this.level));
+    const llm = new AbortableLLM(new LevelLLM(inner, () => this.level, hasEnvEffort(o.env)));
     return { llm, profile, think: thinkingFor(o.env, this.level, r.model), ...(r.model.contextWindow ? { window: r.model.contextWindow } : {}) };
   }
 

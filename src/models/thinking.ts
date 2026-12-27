@@ -36,15 +36,24 @@ export function thinkingFor(env: Record<string, string | undefined>, level: Leve
   return fromEnv !== DEFAULT_THINK ? fromEnv : budgetsFor(level, model);
 }
 
+/** The level for the model's own chat template. Medium is each profile's default, so it sends none. */
+const EFFORT: Partial<Record<Level, ChatRequest['effort']>> = { minimal: 'low', low: 'low', high: 'xhigh', xhigh: 'xhigh', max: 'xhigh' };
+
 /** Chat only: while the level is off every request asks the model not to think. */
 export class LevelLLM implements LLM {
   constructor(
     readonly inner: LLM,
     private level: () => Level,
+    /** ANU_EFFORT is set: it decides, not the level. */
+    private fixedEffort = false,
   ) {}
 
   chat(req: ChatRequest): Promise<ChatResult> {
-    if (this.level() !== 'off') return this.inner.chat(req);
+    const level = this.level();
+    if (level !== 'off') {
+      const effort = this.fixedEffort ? undefined : EFFORT[level];
+      return this.inner.chat(effort ? { ...req, effort } : req);
+    }
     const { thinkBudget: _b, ...rest } = req;
     return this.inner.chat({ ...rest, think: false });
   }

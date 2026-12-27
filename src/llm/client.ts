@@ -117,7 +117,10 @@ export class OpenAIClient implements LLM {
     if (!textMode && req.tools?.length) {
       body.tools = req.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
     }
-    const kwargs = { ...p.chatTemplateKwargs, ...(req.think === undefined ? {} : { enable_thinking: req.think }) };
+    const kwargs: Record<string, unknown> = { ...p.chatTemplateKwargs, ...(req.think === undefined ? {} : { enable_thinking: req.think }) };
+    // Only a model known to take a level is sent one, and a request that asks for no thinking carries none.
+    if (req.think === false) delete kwargs.reasoning_effort;
+    else if (req.effort && kwargs.reasoning_effort !== undefined) kwargs.reasoning_effort = req.effort;
     if (Object.keys(kwargs).length) body.chat_template_kwargs = this.withEffort(kwargs);
     // Without a cap a reasoning model can think for minutes on one tool call; llama-server ends the block at the budget.
     const budget = req.thinkBudget ?? p.thinkBudget;

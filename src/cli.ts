@@ -25,7 +25,7 @@ import { listLocal, type LocalModel } from './models/local';
 import { DEFAULT_BASE_URL, loadRegistry, resolveModel, trustProject } from './models/registry';
 import { LEVELS, parseLevel } from './models/thinking';
 import { isMode, MODES } from './perm/policy';
-import { type Profile, profileFor, withEnvTemperature } from './llm/profiles';
+import { type Profile, profileFor, withEnvEffort, withEnvTemperature } from './llm/profiles';
 import type { LLM } from './llm/types';
 import { buildAgentDeps, type Env } from './runtime/deps';
 import type { SessionSetup } from './session/build';
@@ -630,7 +630,7 @@ export async function runTask(o: TaskOpts, io: CliIO): Promise<number> {
   }
 
   const baseUrl = v['base-url'] ?? env.ANU_BASE_URL ?? 'http://localhost:8080/v1';
-  const profile = withEnvTemperature(profileFor(model), env);
+  const profile = withEnvEffort(withEnvTemperature(profileFor(model), env), env);
   const apiKey = resolveApiKey(env);
   const llm = io.makeLLM ? io.makeLLM(profile, baseUrl, apiKey) : new OpenAIClient({ baseUrl, apiKey, profile });
   const headless = Boolean(v.headless) || !io.isTTY;
