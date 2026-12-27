@@ -46,6 +46,7 @@ import { BASELINE, FINISH, SET_CHECK } from './tools';
 import { tamperHits } from '../gates/gates';
 import { askTrial, keepIn, moveOut, namesIn, trialFiles } from './trial';
 import { type Budget, budgetFor } from './window';
+import { ANSWER_NOW, changeView, parseReview, putBack, refuseForReview, REVIEW, REVIEW_SYSTEM, reviewMessage, reviewRequest, saveTree, testRuns, treeHash } from './codereview';
 import { errorsAtStart, loadMessage, MAX_LOAD_REFUSALS, newErrors, type PageLoad, refusedMessage, worthRestoring } from './pageload';
 import { clipReport, type Look, LOOK_MIN_LEFT_MS, lookMessage, MAX_LOOKS, MAX_STUCK_LOOKS, STUCK_FAILS, pageState, pageToLookAt, worthSending, wrongAt } from './lookgate';
 
@@ -118,6 +119,11 @@ export interface AgentDeps {
    * still use them.
    */
   tidy?: boolean;
+  /**
+   * The fresh reviewer (codereview.ts): where the run would end done, a second conversation without history checks the
+   * work against the request and its findings go back to the builder. Undefined is off; set from ANU_REVIEW (off).
+   */
+  review?: boolean;
   /**
    * The page walk (lookgate.ts): when the run built a web page, open it in a real browser, use every control, and
    * send the model back with what happened. Undefined is off; the runtime sets it from ANU_LOOK (off).
@@ -276,6 +282,10 @@ interface State {
   ran: Set<string>;
   trialAsked: string[] | null;
   keep: string[];
+  /** Findings of the fresh reviewer, one per review that found something; reviews done; the files the last one saw. */
+  findings: string[];
+  reviews: number;
+  reviewedAt: string;
 }
 
 const persisted = (a: State) => ({
@@ -310,6 +320,9 @@ const persisted = (a: State) => ({
   ran: [...a.ran],
   trialAsked: a.trialAsked,
   keep: a.keep,
+  findings: a.findings,
+  reviews: a.reviews,
+  reviewedAt: a.reviewedAt,
 });
 
 /**
@@ -470,6 +483,9 @@ function newState(deps: AgentDeps, session: Session, task: string, base: string)
     ran: new Set(),
     trialAsked: null,
     keep: [],
+    findings: [],
+    reviews: 0,
+    reviewedAt: '',
   };
 }
 
@@ -550,6 +566,9 @@ function restoreState(a: State, st: Persisted): void {
   a.ran = new Set(st.ran ?? []);
   a.trialAsked = st.trialAsked ?? null;
   a.keep = st.keep ?? [];
+  a.findings = st.findings ?? [];
+  a.reviews = st.reviews ?? 0;
+  a.reviewedAt = st.reviewedAt ?? '';
   a.packet = st.packet ?? taskMessage(a.task, repoOverview(a.deps.root, 1500), a.deps.window) + projectCheckNote(a.deps) + planNote(a.deps.plan);
   if (a.looper) {
     a.looper.pass = st.loopPass ?? 1;
@@ -595,6 +614,9 @@ export async function continueAgent(deps: AgentDeps, message: string, images?: I
   a.lookedAt = '';
   a.failsUnseen = 0;
   a.stuckLooks = 0;
+  a.findings = [];
+  a.reviews = 0;
+  a.reviewedAt = '';
   deps.ledger.append('user_message', { text: message });
   deps.ledger.append('run_start', { task: message, model: deps.profile.model, base, window: deps.window, mode: 'continue' });
   session.push({ role: 'user', content: message, ...(images?.length ? { images } : {}) });
@@ -780,11 +802,112 @@ async function lookVerdict(a: State, verified: boolean): Promise<{ hard: string[
   }
 }
 
-/** Everything that may send a run back when it would end done: what the page really does, then the spec audit, then its trial files. */
+const REVIEW_TOOLS = [readTool, grepTool, globTool, bashTool];
+
+/**
+ * One review: a conversation of its own that may read and run commands, after which every file is as it was. Returns
+ * the findings, '' when there are none, or null when no usable answer came.
+ */
+async function freshReview(a: State): Promise<string | null> {
+  const { deps } = a;
+  const left = a.deadline - Date.now();
+  const deadline = Date.now() + Math.min(REVIEW.capMs, left * REVIEW.share);
+  const lean = deps.lean ?? leanFromEnv(process.env);
+  const ctx = makeCtx(deps, deps.asker, deadline);
+  const messages: Message[] = [
+    { role: 'system', content: REVIEW_SYSTEM },
+    {
+      role: 'user',
+      content: reviewRequest({
+        task: a.guardText,
+        change: changeView(deps.root, a.base, Math.min(80_000, Math.floor(deps.window * 0.9))),
+        tests: testRuns(a.session.messages),
+        before: a.findings,
+      }),
+    },
+  ];
+  let asked = 0;
+  for (let turn = 1; asked < 3; turn++) {
+    const r = await deps.llm.chat({
+      messages,
+      tools: REVIEW_TOOLS.map((t) => t.schema),
+      maxTokens: REVIEW.maxTokens,
+      thinkBudget: REVIEW.thinkBudget,
+      // Past its own deadline the reviewer still gets a minute or so to write the answer down.
+      timeoutMs: Math.max(90_000, deadline - Date.now()),
+    });
+    deps.ledger.append('review_llm', { turn: a.turn, step: turn, prompt: r.usage.prompt, completion: r.usage.completion });
+    messages.push({ role: 'assistant', content: r.content, ...(r.toolCalls.length ? { toolCalls: r.toolCalls } : {}), ...(lean && r.reasoning ? { reasoning: r.reasoning } : {}) });
+    if (!r.toolCalls.length) {
+      const v = parseReview(r.content);
+      if (v.kind === 'problems') return v.text;
+      if (v.kind === 'clean') return '';
+      asked++;
+      messages.push({ role: 'user', content: ANSWER_NOW('That is not a review in the form asked for.') });
+      continue;
+    }
+    for (const call of r.toolCalls) {
+      const tool = REVIEW_TOOLS.find((t) => t.schema.name === call.name);
+      const no = asked ? 'Not run: the review is over.' : !tool ? `There is no ${call.name} here. Your tools: ${REVIEW_TOOLS.map((t) => t.schema.name).join(', ')}.` : call.name === 'bash' ? refuseForReview(String(call.args.cmd ?? '')) : null;
+      let out = no ?? '';
+      if (no === null) {
+        try {
+          out = await tool!.run(call.args, ctx);
+        } catch (e) {
+          if (e instanceof InfraError) throw e;
+          out = `Error: ${(e as Error).message}`;
+        }
+        deps.ledger.append('review_call', { turn: a.turn, step: turn, name: call.name, args: clip(call.args), output: out.slice(0, 1500) });
+      }
+      messages.push({ role: 'tool', toolCallId: call.id, content: trimOutput(out, a.budget.toolOutput) });
+    }
+    const why =
+      asked ? 'The review is over.' : Date.now() > deadline ? 'The time for this review is up.' : turn >= REVIEW.turns ? 'You have used all your steps.' : r.usage.prompt > deps.window * REVIEW.window ? 'There is no more room for reading.' : '';
+    if (why) {
+      asked++;
+      messages.push({ role: 'user', content: ANSWER_NOW(why) });
+    }
+  }
+  return null;
+}
+
+/**
+ * The fresh reviewer's gate: null when it is off, has had its turns, saw exactly these files before, found nothing, or
+ * could not answer. The review can fail; the run cannot fail because of it.
+ */
+async function reviewBlocks(a: State): Promise<string | null> {
+  const { deps } = a;
+  if (!deps.review || deps.chat || a.reviews >= REVIEW.max || a.deadline - Date.now() < REVIEW.minLeftMs) return null;
+  const saved = saveTree(deps.root, a.base);
+  const now = treeHash(saved);
+  if (!saved.size || now === a.reviewedAt) return null;
+  a.reviews++;
+  a.reviewedAt = now;
+  const t0 = Date.now();
+  let found: string | null = null;
+  let error = '';
+  try {
+    found = await freshReview(a);
+  } catch (e) {
+    if (!(e instanceof InfraError)) throw e;
+    error = e.message;
+  } finally {
+    const back = putBack(deps.root, a.base, saved);
+    if (back.length) deps.ledger.append('review_put_back', { turn: a.turn, files: back });
+  }
+  deps.ledger.append('review', { turn: a.turn, n: a.reviews, ms: Date.now() - t0, ok: found !== null, findings: found ?? '', ...(error ? { error } : {}) });
+  if (!found) return null;
+  a.findings.push(found);
+  a.idle = 0;
+  a.deep = true;
+  return reviewMessage(found);
+}
+
+/** Everything that may send a run back when it would end done: what the page really does, then the spec audit, then its trial files, then the fresh reviewer. */
 async function endBlocks(a: State): Promise<string | null> {
   const look = await lookBlocks(a);
   const audit = specAuditBlocks(a);
-  return [look, audit].filter(Boolean).join('\n\n') || trialBlocks(a);
+  return [look, audit].filter(Boolean).join('\n\n') || trialBlocks(a) || reviewBlocks(a);
 }
 
 export const OUTPUT_CUT = (cap: number, next: number) =>
@@ -1607,7 +1730,11 @@ Fix the code so they pass, then call finish again.`,
       };
     }
   }
-  if (a.finishRejected) return { done: true, out: summary };
+  if (a.finishRejected) {
+    // Sent back once already, so nothing else holds it; these runs need the second pair of eyes most.
+    const back = await reviewBlocks(a);
+    return back ? { done: false, out: back } : { done: true, out: summary };
+  }
   if (!a.check) {
     const back = await endBlocks(a);
     return back ? { done: false, out: back } : { done: true, out: summary };

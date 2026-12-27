@@ -4,6 +4,7 @@ import { callSiteFromEnv } from '../agent/callsite';
 import { designFromEnv } from '../agent/design';
 import { hangFromEnv } from '../agent/hang';
 import { tidyFromEnv } from '../agent/trial';
+import { reviewFromEnv } from '../agent/codereview';
 import { lookFromEnv } from '../agent/lookgate';
 import { loopFromEnv } from '../agent/looper';
 import { pageLoadFromEnv } from '../agent/pageload';
@@ -74,6 +75,8 @@ export async function buildAgentDeps(s: AgentSetup): Promise<{ deps: AgentDeps; 
     specAudit: specAuditFromEnv(env),
     // The model's own trial scripts leave the project when a run ends; ANU_TIDY=0 leaves them.
     tidy: tidyFromEnv(env),
+    // A fresh conversation checks the finished work against the request; ANU_REVIEW=1 turns it on.
+    review: reviewFromEnv(env),
     // A run that built a web page has it opened and used in a real browser before it may end; ANU_LOOK=1 turns it on.
     look: lookFromEnv(env),
     // A page that throws while loading cannot pass; ANU_PAGELOAD=0 turns this off.
