@@ -165,3 +165,10 @@ test('an unfinished heredoc gets nothing extra written into its file', async () 
   expect(r.output).toContain('hello\nlast');
   expect(r.output).not.toContain('exit $?');
 });
+
+test('bash does not run a command that holds a copied shortening note', async () => {
+  const root = makeRepo({});
+  const cmd = "cat > a.py <<'EOF'\nx = 1\n[... 1778 characters elided by the harness; the file on disk is the current version ...]\nEOF";
+  await expect(bashTool.run({ cmd }, makeCtx(root))).rejects.toThrow('in full');
+  expect(readdirSync(root)).not.toContain('a.py');
+});

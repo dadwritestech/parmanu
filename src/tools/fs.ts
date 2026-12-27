@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { nearestLines, replaceIgnoringIndent } from './fuzzyedit';
+import { COPIED_NOTE, copiedNote } from './note';
 import { listFiles } from './walk';
 import { norm, resolveInRoot, ToolError, type Tool } from './types';
 
@@ -54,6 +55,10 @@ export const writeTool: Tool = {
     const abs = resolveInRoot(ctx.root, args.path);
     const content = str(args.content, 'content');
     const rel = norm(relative(ctx.root, abs));
+    if (copiedNote(content)) {
+      ctx.edits.push({ path: rel, ok: false, reason: COPIED_NOTE });
+      throw new ToolError(COPIED_NOTE);
+    }
     if (existsSync(abs) && readFileSync(abs, 'utf8').replace(/\r\n/g, '\n') === content.replace(/\r\n/g, '\n')) {
       ctx.edits.push({ path: rel, ok: false, reason: NO_CHANGE });
       throw new ToolError(NO_CHANGE);
@@ -84,6 +89,8 @@ export const editTool: Tool = {
     if (!existsSync(abs)) fail(`file not found: ${rel}. Use write to create a new file.`);
     if (!oldS) fail('old must not be empty');
     if (oldS === newS) fail(SAME_TEXT);
+    // When old holds the note too, it is already in the file and this edit may be the one that removes it.
+    if (copiedNote(newS) && !copiedNote(oldS)) fail(COPIED_NOTE);
     const text = readFileSync(abs, 'utf8');
     const crlf = text.includes('\r\n');
     const o = crlf ? oldS.replace(/\r?\n/g, '\r\n') : oldS;

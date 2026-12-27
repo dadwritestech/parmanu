@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { COPIED_NOTE, copiedNote } from './note';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { relative } from 'node:path';
 import { ToolError, norm, resolveInRoot, type Tool, type ToolContext } from './types';
@@ -135,6 +136,10 @@ export const notebookEditTool: Tool = {
     const type = args.cell_type as Cell['cell_type'] | undefined;
     if (type !== undefined && !TYPES.includes(type)) throw new ToolError('cell_type must be code, markdown or raw');
     const source = typeof args.new_source === 'string' ? args.new_source : undefined;
+    if (source !== undefined && copiedNote(source)) {
+      ctx.edits.push({ path: rel, ok: false, reason: COPIED_NOTE });
+      throw new ToolError(COPIED_NOTE);
+    }
     let msg: string;
     if (mode === 'delete') {
       const i = findCell(nb, args);

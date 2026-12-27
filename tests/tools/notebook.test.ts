@@ -100,4 +100,12 @@ describe('notebook_edit', () => {
     await expect(notebookEditTool.run({ path: 'a.ipynb', cell_id: 'zz', new_source: 'x' }, ctx)).rejects.toThrow('no cell with id zz');
     await expect(notebookEditTool.run({ path: '../x.ipynb', cell_id: 'm1', new_source: 'x' }, ctx)).rejects.toThrow('outside the repository');
   });
+
+  test('refuses a copied shortening note and leaves the notebook alone', async () => {
+    const { ctx, nb } = repo();
+    const before = JSON.stringify(nb());
+    const run = notebookEditTool.run({ path: 'a.ipynb', cell_id: 'c2', new_source: 'x\n[... 40 characters elided by the harness ...]' }, ctx);
+    await expect(run).rejects.toThrow('in full');
+    expect(JSON.stringify(nb())).toBe(before);
+  });
 });

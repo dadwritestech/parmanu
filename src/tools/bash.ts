@@ -1,4 +1,5 @@
 import { libraryNote, ledgerHint } from '../libindex/hints';
+import { COPIED_NOTE, copiedNote } from './note';
 import { isDestructive } from '../signals/destructive';
 import { execPrefix, runShell } from './shell';
 import { execWorkdir, ToolError, type Tool } from './types';
@@ -54,6 +55,7 @@ export const bashTool: Tool = {
   async run(args, ctx) {
     const cmd = typeof args.cmd === 'string' ? args.cmd : typeof args.command === 'string' ? args.command : '';
     if (!cmd.trim()) throw new ToolError('cmd is required');
+    if (copiedNote(cmd)) throw new ToolError(COPIED_NOTE);
     if (searchesWholeFilesystem(cmd)) throw new ToolError(fsSearchRefusal(Boolean(ctx.lib)));
     if (isDestructive(cmd) && !(await ctx.approveDestructive(cmd))) {
       throw new ToolError(`blocked: "${cmd}" is destructive and was not approved. Find a non-destructive way.`);

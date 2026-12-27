@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pruneHistory } from '../../src/agent/session';
+import type { Message } from '../../src/llm/types';
+import { copiedNote } from '../../src/tools/note';
 import { editTool, globTool, grepTool, readTool, writeTool } from '../../src/tools/fs';
 import { makeCtx } from '../helpers/ctx';
 import { makeRepo } from '../helpers/repo';
@@ -161,4 +164,50 @@ describe('edits that change nothing', () => {
     await expect(editTool.run({ path: 'a.js', old: 'x = 1', new: 'x = 1' }, makeCtx(root))).rejects.toThrow('new is identical to old');
   });
 });
+});
+
+// anyio, 27B: after its history was thinned the model wrote an edit whose new text ended in the harness's own
+// "characters elided" note. The edit was applied, and the Trio backend no longer imported.
+describe('a copied shortening note never reaches a file', () => {
+  const NOTE = '[... 395 characters elided by the harness; the file on disk is the current version, read it again if you need it ...]';
+
+  test('write and edit refuse it and leave the file alone', async () => {
+    const root = makeRepo({ 'a.py': 'x = 1\ny = 2\n' });
+    const ctx = makeCtx(root);
+    await expect(editTool.run({ path: 'a.py', old: 'y = 2', new: `if x:\n${NOTE}` }, ctx)).rejects.toThrow('in full');
+    await expect(writeTool.run({ path: 'a.py', content: `x = 1\n${NOTE}\n` }, ctx)).rejects.toThrow('in full');
+    await expect(writeTool.run({ path: 'new.py', content: NOTE }, ctx)).rejects.toThrow('in full');
+    expect(readFileSync(join(root, 'a.py'), 'utf8')).toBe('x = 1\ny = 2\n');
+    expect(existsSync(join(root, 'new.py'))).toBe(false);
+    expect(ctx.edits.map((e) => e.ok)).toEqual([false, false, false]);
+  });
+
+  test('an edit may still take a note out of a file, or keep one that was there', async () => {
+    const root = makeRepo({ 'a.py': `x = 1\n${NOTE}\ny = 2\n` });
+    const ctx = makeCtx(root);
+    await editTool.run({ path: 'a.py', old: `${NOTE}\ny = 2`, new: `${NOTE}\ny = 3` }, ctx);
+    await editTool.run({ path: 'a.py', old: `${NOTE}\n`, new: '' }, ctx);
+    expect(readFileSync(join(root, 'a.py'), 'utf8')).toBe('x = 1\ny = 3\n');
+  });
+
+  test('code that builds such a note is not one', async () => {
+    const root = makeRepo({});
+    const code = 'const note = `[... ${n} characters elided by the harness ...]`;\n';
+    await writeTool.run({ path: 'a.ts', content: code }, makeCtx(root));
+    expect(readFileSync(join(root, 'a.ts'), 'utf8')).toBe(code);
+  });
+
+  test('every note pruneHistory leaves behind is recognised', () => {
+    const long = 'x'.repeat(5000);
+    const msgs: Message[] = [
+      { role: 'system', content: 's' },
+      { role: 'user', content: 'u' },
+      { role: 'assistant', content: long, toolCalls: [{ id: '1', name: 'write', args: { path: 'a', content: long } }] },
+      { role: 'tool', toolCallId: '1', content: long },
+    ];
+    const [, , a, t] = pruneHistory(msgs, 0);
+    expect(copiedNote(a!.content)).toBe(true);
+    expect(copiedNote(String((a as { toolCalls: { args: Record<string, unknown> }[] }).toolCalls[0]!.args.content))).toBe(true);
+    expect(copiedNote(t!.content)).toBe(true);
+  });
 });
