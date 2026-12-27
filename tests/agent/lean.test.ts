@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type AgentDeps, DEFAULT_THINK, LEAN_THINK, runAgent, specAuditFromEnv, thinkFromEnv } from '../../src/agent/agent';
+import { type AgentDeps, DEFAULT_THINK, LEAN_THINK, runAgent, specAuditFromEnv, thinkFromEnv, turnLimit } from '../../src/agent/agent';
 import { pruneHistory } from '../../src/agent/session';
 import { HeadlessAsker } from '../../src/ask/asker';
 import { Ledger } from '../../src/ledger/ledger';
@@ -16,12 +16,12 @@ const reply = (name: string, args: Record<string, unknown>, id: string) => ({
   body: { choices: [{ message: { content: '', reasoning_content: `why ${id}`, tool_calls: [{ id, function: { name, arguments: JSON.stringify(args) } }] } }], usage: {} },
 });
 
-/** Twelve reads (enough to earn the stall note), then the fix and finish, through the real client. */
-async function run(lean: boolean) {
+/** Twelve reads by default (enough to earn the stall note), then the fix and finish, through the real client. */
+async function run(lean: boolean, reads = 12) {
   const root = makeRepo(fixtureFiles('js-add'));
   const dir = join(root, '.anu', 'runs', 'r1');
   const script = [
-    ...Array.from({ length: 12 }, (_, i) => reply('read', { path: 'math.js', offset: i + 1 }, `r${i}`)),
+    ...Array.from({ length: reads }, (_, i) => reply('read', { path: 'math.js', offset: i + 1 }, `r${i}`)),
     reply('set_check', { cmd: 'node --test test-math.js' }, 'c'),
     reply('edit', { path: 'math.js', old: 'return a - b;', new: 'return a + b;' }, 'e'),
     reply('finish', { summary: 'fixed' }, 'f'),
@@ -57,6 +57,18 @@ test('a normal run still drops thoughts and is nudged', async () => {
   expect(JSON.stringify(bodies)).not.toContain('reasoning_content');
   expect(bodies[3].thinking_budget_tokens).toBe(DEFAULT_THINK.routine);
   expect(ledger).toContain('"nudge"');
+});
+
+test('a lean run is stopped by the clock, not at 150 turns', async () => {
+  const { res } = await run(true, 170);
+  expect(res.status).toBe('done');
+}, 60_000);
+
+test('the turn limit: 400 for a lean or looped run, 150 otherwise', () => {
+  expect(turnLimit({ lean: true })).toBe(400);
+  expect(turnLimit({ looper: true })).toBe(400);
+  expect(turnLimit({})).toBe(150);
+  expect(turnLimit({ lean: true, maxTurns: 7 })).toBe(7);
 });
 
 test('ANU_LEAN sets the budgets and turns the design switch and audit off', () => {

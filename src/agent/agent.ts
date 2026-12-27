@@ -583,7 +583,7 @@ export async function continueAgent(deps: AgentDeps, message: string, images?: I
   if (!base) throw new Error('the session has no base to continue from');
   // The turn limit counts from here, not from the start of the session.
   const turnsSoFar = st.turn ?? 0;
-  const a = newState({ ...deps, maxTurns: turnsSoFar + (deps.maxTurns ?? 150) }, session, message, base);
+  const a = newState({ ...deps, maxTurns: turnsSoFar + turnLimit({ maxTurns: deps.maxTurns, lean: deps.lean ?? leanFromEnv(process.env) }) }, session, message, base);
   restoreState(a, st);
   a.guardText = `${a.guardText}\n${message}`;
   a.idle = 0;
@@ -954,6 +954,12 @@ const diffNow = (a: State) => {
  * probe; routine turns are tool picks, so they get little. Deep thinking is for planning a fix after a failure.
  */
 export const DEFAULT_THINK = { deep: 4096, routine: 384 };
+
+/**
+ * Looped and lean runs take short, fast turns, so 150 ran out before the clock (9B loop go/forth: 455 s of 600; four of
+ * six 35B lean runs on large repositories: 24 to 43 min of 60). There the clock is the limit; 400 only stops a runaway.
+ */
+export const turnLimit = (o: { maxTurns?: number; looper?: boolean; lean?: boolean }): number => o.maxTurns ?? (o.looper || o.lean ? 400 : 150);
 
 /**
  * ANU_LEAN=1. On real projects parmanu scored below a plain agent on the 27B, the 35B and Muse. The plain agent sent
@@ -1636,10 +1642,8 @@ Fix the code so they pass, then call finish again.`,
 
 async function loop(a: State): Promise<RunResult> {
   const { deps, session } = a;
-  // Looped passes keep turns short and fast, so 150 turns ran out before the clock (9B loop r2 go/forth: 455 s of 600).
-  // The clock is the limit; 400 only stops a runaway.
-  const maxTurns = deps.maxTurns ?? (a.looper ? 400 : 150);
   const lean = deps.lean ?? leanFromEnv(process.env);
+  const maxTurns = turnLimit({ maxTurns: deps.maxTurns, looper: !!a.looper, lean });
   const think = deps.think ?? (lean ? LEAN_THINK : DEFAULT_THINK);
   const adaptive = deps.adaptiveThink ?? adaptiveThinkFromEnv(process.env);
   const doneAfter = deps.doneAfter ?? 3;
