@@ -164,7 +164,7 @@ JavaScript:
 
 /** Long descriptions for parmanu's tools, in claude-code's manner: what the tool does, when to use it, and its rules. */
 export const FULL_TOOL_DOCS: Record<string, string> = {
-  read: `Reads a text file from the repository and returns its lines numbered from 1, in the form "N: text".
+  read: `Reads a text file from the repository and returns its lines numbered from 1, in the form "N|text".
 
 Usage:
 - path is relative to the repository root.
@@ -173,7 +173,7 @@ Usage:
 - When an edit fails because the old text did not match, read the file again around that spot before trying again; do not edit from memory.
 - Several files that do not depend on each other can be read in one reply with several read calls.
 - Use read instead of cat, head, tail or sed -n in the shell.
-- The line numbers are not part of the file. Never include them in the old or new text of an edit.`,
+- The line number and the bar after it are not part of the file; everything after the bar is, indentation included. Never include them in the old or new text of an edit.`,
 
   write: `Creates a file, or replaces the whole content of an existing file.
 

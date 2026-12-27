@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { firstErrors } from './shape';
+import { numbered } from '../tools/numbered';
 
 /**
  * Call-site hint (research/v2/hard-five-diagnosis.md): on cpp/binary-search-tree the 9B tried ~30 versions of an
@@ -89,7 +90,7 @@ export function siteSnippet(root: string, s: Site, context = CALLSITE.context): 
   const from = Math.max(1, s.line - context);
   const to = Math.min(lines.length, s.line + context);
   const body = [];
-  for (let i = from; i <= to; i++) body.push(`${i === s.line ? '>' : ' '}${String(i).padStart(5)}  ${lines[i - 1]}`);
+  for (let i = from; i <= to; i++) body.push(`${i === s.line ? '>' : ' '}${numbered(i, lines[i - 1])}`);
   return `${s.file}:${s.line}\n${body.join('\n')}`;
 }
 

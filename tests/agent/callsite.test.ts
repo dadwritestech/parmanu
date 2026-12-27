@@ -39,7 +39,7 @@ describe('call-site hint', () => {
     expect(t.onCheck(root, 2, gcc('b'), false)).toBe('');
     const note = t.onCheck(root, 2, gcc('c'), false);
     expect(note).toContain('come back 3 times');
-    expect(note).toContain('>    3    const tree_ptr<int>& l = t->left();');
+    expect(note).toContain('>    3|  const tree_ptr<int>& l = t->left();');
     expect(t.onCheck(root, 1, gcc('d'), true)).toBe('');
   });
 

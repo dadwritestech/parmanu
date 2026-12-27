@@ -24,7 +24,7 @@
    "tools": [
     {
      "name": "read",
-     "description": "Reads a text file from the repository and returns its lines numbered from 1, in the form \"N: text\".\n\nUsage:\n- path is relative to the repository root.\n- By default it returns up to 300 lines from the start. For a longer file, pass offset (the first line, 1-based) and limit (the number of lines) to read the part you need. When you do not know where the relevant part is, grep for a name first and read around the match.\n- Read a test file completely before writing the code it tests. Read a source file before editing it: an edit needs the exact current text.\n- When an edit fails because the old text did not match, read the file again around that spot before trying again; do not edit from memory.\n- Several files that do not depend on each other can be read in one reply with several read calls.\n- Use read instead of cat, head, tail or sed -n in the shell.\n- The line numbers are not part of the file. Never include them in the old or new text of an edit.",
+     "description": "Reads a text file from the repository and returns its lines numbered from 1, in the form \"N|text\".\n\nUsage:\n- path is relative to the repository root.\n- By default it returns up to 300 lines from the start. For a longer file, pass offset (the first line, 1-based) and limit (the number of lines) to read the part you need. When you do not know where the relevant part is, grep for a name first and read around the match.\n- Read a test file completely before writing the code it tests. Read a source file before editing it: an edit needs the exact current text.\n- When an edit fails because the old text did not match, read the file again around that spot before trying again; do not edit from memory.\n- Several files that do not depend on each other can be read in one reply with several read calls.\n- Use read instead of cat, head, tail or sed -n in the shell.\n- The line number and the bar after it are not part of the file; everything after the bar is, indentation included. Never include them in the old or new text of an edit.",
      "parameters": {
       "type": "object",
       "properties": {
@@ -277,13 +277,13 @@
     {
      "role": "tool",
      "toolCallId": "g1",
-     "content": "    1  export function add(a, b) {\n    2    return a - b;\n    3  }\n    4  \n    5  export function mul(a, b) {\n    6    return a * b;\n    7  }"
+     "content": "    1|export function add(a, b) {\n    2|  return a - b;\n    3|}\n    4|\n    5|export function mul(a, b) {\n    6|  return a * b;\n    7|}"
     }
    ],
    "tools": [
     {
      "name": "read",
-     "description": "Reads a text file from the repository and returns its lines numbered from 1, in the form \"N: text\".\n\nUsage:\n- path is relative to the repository root.\n- By default it returns up to 300 lines from the start. For a longer file, pass offset (the first line, 1-based) and limit (the number of lines) to read the part you need. When you do not know where the relevant part is, grep for a name first and read around the match.\n- Read a test file completely before writing the code it tests. Read a source file before editing it: an edit needs the exact current text.\n- When an edit fails because the old text did not match, read the file again around that spot before trying again; do not edit from memory.\n- Several files that do not depend on each other can be read in one reply with several read calls.\n- Use read instead of cat, head, tail or sed -n in the shell.\n- The line numbers are not part of the file. Never include them in the old or new text of an edit.",
+     "description": "Reads a text file from the repository and returns its lines numbered from 1, in the form \"N|text\".\n\nUsage:\n- path is relative to the repository root.\n- By default it returns up to 300 lines from the start. For a longer file, pass offset (the first line, 1-based) and limit (the number of lines) to read the part you need. When you do not know where the relevant part is, grep for a name first and read around the match.\n- Read a test file completely before writing the code it tests. Read a source file before editing it: an edit needs the exact current text.\n- When an edit fails because the old text did not match, read the file again around that spot before trying again; do not edit from memory.\n- Several files that do not depend on each other can be read in one reply with several read calls.\n- Use read instead of cat, head, tail or sed -n in the shell.\n- The line number and the bar after it are not part of the file; everything after the bar is, indentation included. Never include them in the old or new text of an edit.",
      "parameters": {
       "type": "object",
       "properties": {
@@ -536,7 +536,7 @@
     {
      "role": "tool",
      "toolCallId": "g1",
-     "content": "    1  export function add(a, b) {\n    2    return a - b;\n    3  }\n    4  \n    5  export function mul(a, b) {\n    6    return a * b;\n    7  }"
+     "content": "    1|export function add(a, b) {\n    2|  return a - b;\n    3|}\n    4|\n    5|export function mul(a, b) {\n    6|  return a * b;\n    7|}"
     },
     {
      "role": "assistant",
@@ -562,7 +562,7 @@
    "tools": [
     {
      "name": "read",
-     "description": "Reads a text file from the repository and returns its lines numbered from 1, in the form \"N: text\".\n\nUsage:\n- path is relative to the repository root.\n- By default it returns up to 300 lines from the start. For a longer file, pass offset (the first line, 1-based) and limit (the number of lines) to read the part you need. When you do not know where the relevant part is, grep for a name first and read around the match.\n- Read a test file completely before writing the code it tests. Read a source file before editing it: an edit needs the exact current text.\n- When an edit fails because the old text did not match, read the file again around that spot before trying again; do not edit from memory.\n- Several files that do not depend on each other can be read in one reply with several read calls.\n- Use read instead of cat, head, tail or sed -n in the shell.\n- The line numbers are not part of the file. Never include them in the old or new text of an edit.",
+     "description": "Reads a text file from the repository and returns its lines numbered from 1, in the form \"N|text\".\n\nUsage:\n- path is relative to the repository root.\n- By default it returns up to 300 lines from the start. For a longer file, pass offset (the first line, 1-based) and limit (the number of lines) to read the part you need. When you do not know where the relevant part is, grep for a name first and read around the match.\n- Read a test file completely before writing the code it tests. Read a source file before editing it: an edit needs the exact current text.\n- When an edit fails because the old text did not match, read the file again around that spot before trying again; do not edit from memory.\n- Several files that do not depend on each other can be read in one reply with several read calls.\n- Use read instead of cat, head, tail or sed -n in the shell.\n- The line number and the bar after it are not part of the file; everything after the bar is, indentation included. Never include them in the old or new text of an edit.",
      "parameters": {
       "type": "object",
       "properties": {

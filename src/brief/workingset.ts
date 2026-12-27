@@ -3,8 +3,9 @@ import { join } from 'node:path';
 import { estTokens } from '../capsule/trim';
 import { listFiles } from '../tools/walk';
 import { clipTokens } from './brief';
+import { numbered } from '../tools/numbered';
 
-const numbered = (lines: string[], from: number) => lines.map((l, i) => `${String(from + i).padStart(5)}  ${l}`).join('\n');
+const view = (lines: string[], from: number) => lines.map((l, i) => numbered(from + i, l)).join('\n');
 
 /** Whole file up to `maxLines`; otherwise ±40 lines around lines that mention a hint (or the first 80 lines). */
 export function fileView(root: string, path: string, hints: string[], maxLines = 300): string {
@@ -12,11 +13,11 @@ export function fileView(root: string, path: string, hints: string[], maxLines =
   if (!existsSync(abs)) return '(new file; it does not exist yet)';
   const lines = readFileSync(abs, 'utf8').split(/\r?\n/);
   if (lines.at(-1) === '') lines.pop();
-  if (lines.length <= maxLines) return numbered(lines, 1);
+  if (lines.length <= maxLines) return view(lines, 1);
 
   const lowHints = hints.map((h) => h.toLowerCase()).filter(Boolean);
   const hits = lines.flatMap((l, i) => (lowHints.some((h) => l.toLowerCase().includes(h)) ? [i] : []));
-  if (hits.length === 0) return `${numbered(lines.slice(0, 80), 1)}\n... (${lines.length} lines total)`;
+  if (hits.length === 0) return `${view(lines.slice(0, 80), 1)}\n... (${lines.length} lines total)`;
 
   const spans: Array<[number, number]> = [];
   for (const h of hits) {
@@ -26,7 +27,7 @@ export function fileView(root: string, path: string, hints: string[], maxLines =
     if (last && s <= last[1]) last[1] = Math.max(last[1], e);
     else spans.push([s, e]);
   }
-  return spans.map(([s, e]) => numbered(lines.slice(s, e), s + 1)).join('\n...\n') + `\n... (${lines.length} lines total)`;
+  return spans.map(([s, e]) => view(lines.slice(s, e), s + 1)).join('\n...\n') + `\n... (${lines.length} lines total)`;
 }
 
 export function buildWorkingSet(root: string, files: string[], hints: string[], maxTokens: number): string {

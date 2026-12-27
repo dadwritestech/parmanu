@@ -9,11 +9,16 @@ import { makeCtx } from '../helpers/ctx';
 import { makeRepo } from '../helpers/repo';
 
 describe('read', () => {
+  test('nothing that looks like indentation stands between the line number and the line', async () => {
+    const root = makeRepo({ 'a.py': 'def f():\n    return 1\n' });
+    expect(await readTool.run({ path: 'a.py' }, makeCtx(root))).toBe('    1|def f():\n    2|    return 1');
+  });
+
   test('returns numbered lines and paging hints', async () => {
     const root = makeRepo({ 'a.txt': Array.from({ length: 10 }, (_, i) => `line${i + 1}`).join('\n') });
     const out = await readTool.run({ path: 'a.txt', offset: 3, limit: 2 }, makeCtx(root));
-    expect(out).toContain('    3  line3');
-    expect(out).toContain('    4  line4');
+    expect(out).toContain('    3|line3');
+    expect(out).toContain('    4|line4');
     expect(out).not.toContain('line5');
     expect(out).toContain('offset=5');
   });
@@ -91,6 +96,43 @@ describe('edit', () => {
     expect(readFileSync(join(root, 'math.js'), 'utf8')).toBe('export function add(a, b) {\n  if (!b) return a;\n  return a + b;\n}\n');
   });
 
+  // anyio-1343, 27B: read showed "  12  code", so the model copied the two-space gap into old as indentation.
+  test('new lines next to a wrongly indented match keep their own correct indentation', async () => {
+    const root = makeRepo({ 'a.py': 'class A:\n    def f(self):\n        x = 1\n        return x\n\n    def z(self):\n        pass\n' });
+    await editTool.run(
+      {
+        path: 'a.py',
+        old: '          x = 1\n          return x\n\n    def z(self):',
+        new: '          x = 1\n          return x\n\n    def g(self):\n        if self:\n            return 2\n\n    def z(self):',
+      },
+      makeCtx(root),
+    );
+    expect(readFileSync(join(root, 'a.py'), 'utf8')).toBe(
+      'class A:\n    def f(self):\n        x = 1\n        return x\n\n    def g(self):\n        if self:\n            return 2\n\n    def z(self):\n        pass\n',
+    );
+  });
+
+  test('a new top-level block after a wrongly indented match stays at the top level', async () => {
+    const root = makeRepo({ 'a.py': 'class A:\n    def f(self):\n        with x:\n            go()\n' });
+    await editTool.run(
+      {
+        path: 'a.py',
+        old: '          with x:\n              go()',
+        new: '          with x:\n              go()\n\n\nclass B:\n    def g(self):\n        with y:\n            run()',
+      },
+      makeCtx(root),
+    );
+    expect(readFileSync(join(root, 'a.py'), 'utf8')).toBe(
+      'class A:\n    def f(self):\n        with x:\n            go()\n\n\nclass B:\n    def g(self):\n        with y:\n            run()\n',
+    );
+  });
+
+  test('a new line above the matched levels moves with them when that lands on a real level', async () => {
+    const root = makeRepo({ 'a.py': 'class A:\n    def f(self):\n        return 1\n' });
+    await editTool.run({ path: 'a.py', old: '    return 1', new: '    return 1\n\ndef g(self):\n    return 2' }, makeCtx(root));
+    expect(readFileSync(join(root, 'a.py'), 'utf8')).toBe('class A:\n    def f(self):\n        return 1\n\n    def g(self):\n        return 2\n');
+  });
+
   test('indentation-tolerant match still refuses ambiguity', async () => {
     const root = makeRepo({ 'a.js': 'if (a) {\n  go();\n}\nif (b) {\n    go();\n}\n' });
     await expect(editTool.run({ path: 'a.js', old: '\tgo();', new: 'stop();' }, makeCtx(root))).rejects.toThrow('2 places');
@@ -101,7 +143,7 @@ describe('edit', () => {
     const err = await editTool.run({ path: 'math.js', old: 'return a-b;', new: 'x' }, makeCtx(root)).catch((e: Error) => e);
     expect(String(err)).toContain('not found');
     expect(String(err)).toContain('Nearest lines');
-    expect(String(err)).toContain('2|   return a - b;');
+    expect(String(err)).toContain('2|  return a - b;');
   });
 
   test('does not expand $ patterns in the replacement', async () => {
@@ -129,7 +171,7 @@ describe('write, glob, grep', () => {
     const root = makeRepo({ 'a.py': 'def add():\n    pass\n', 'b.py': 'add = 1\n' });
     writeFileSync(join(root, 'bin.dat'), Buffer.from([0x61, 0x64, 0x64, 0x00]));
     const out = await grepTool.run({ pattern: 'add' }, makeCtx(root));
-    expect(out.split('\n')).toEqual(['a.py:1: def add():', 'b.py:1: add = 1']);
+    expect(out.split('\n')).toEqual(['a.py:1:def add():', 'b.py:1:add = 1']);
   });
 
   test('grep: ignore_case, glob on names or paths, context lines with separators, files_only counts', async () => {
@@ -140,14 +182,14 @@ describe('write, glob, grep', () => {
     });
     const ctx = makeCtx(root);
     expect(await grepTool.run({ pattern: 'foo', ignore_case: true, glob: '*.py', files_only: true }, ctx)).toBe('other/c.py: 1\npkg/a.py: 2');
-    expect(await grepTool.run({ pattern: 'Foo', glob: 'pkg/**/*.py' }, ctx)).toBe('pkg/a.py:2: class Foo:\npkg/a.py:7: foo = Foo()');
+    expect(await grepTool.run({ pattern: 'Foo', glob: 'pkg/**/*.py' }, ctx)).toBe('pkg/a.py:2:class Foo:\npkg/a.py:7:foo = Foo()');
     expect((await grepTool.run({ pattern: 'Foo', path: 'pkg', glob: '*.py', context: 1 }, ctx)).split('\n')).toEqual([
-      'pkg/a.py:1- x = 1',
-      'pkg/a.py:2: class Foo:',
-      'pkg/a.py:3-     pass',
+      'pkg/a.py:1-x = 1',
+      'pkg/a.py:2:class Foo:',
+      'pkg/a.py:3-    pass',
       '--',
-      'pkg/a.py:6- w = 4',
-      'pkg/a.py:7: foo = Foo()',
+      'pkg/a.py:6-w = 4',
+      'pkg/a.py:7:foo = Foo()',
     ]);
   });
 

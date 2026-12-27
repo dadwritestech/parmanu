@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { localPath } from './callsite';
+import { numbered } from '../tools/numbered';
 
 /**
  * Failure reasons (9B pass matrix, 2026-11-26): the check note keeps the last 2500 characters of the test output.
@@ -211,7 +212,7 @@ function testSource(root: string, at: Failure['at']): string {
   if (at.line < 1 || at.line > lines.length) return '';
   const from = Math.max(1, at.line - WHY.above);
   const body: string[] = [];
-  for (let i = from; i <= at.line; i++) body.push(`${i === at.line ? '>' : ' '}${String(i).padStart(5)}  ${clip(lines[i - 1])}`);
+  for (let i = from; i <= at.line; i++) body.push(`${i === at.line ? '>' : ' '}${numbered(i, clip(lines[i - 1]))}`);
   return `  ${rel}:${at.line}\n${body.map((l) => `  ${l}`).join('\n')}`;
 }
 

@@ -206,7 +206,7 @@ describe('failure reasons', () => {
     const note = whyNote(root, PY);
     expect(note).toContain('Why the first failing tests fail');
     expect(note).toContain('pov_test.py:3');
-    expect(note).toContain('>    3      self.assertEqual');
+    expect(note).toContain('>    3|    self.assertEqual');
     const many = Array.from({ length: WHY.tests + 2 }, (_, i) => `=== RUN   T/${i}\n    x_test.go:1: bad ${i}`).join('\n');
     const n = whyNote(root, many);
     expect(n).toContain('bad 0');

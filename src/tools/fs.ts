@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import { nearestLines, replaceIgnoringIndent } from './fuzzyedit';
+import { nearestLines, replaceIgnoringIndent, startsInsideIndent } from './fuzzyedit';
+import { numbered } from './numbered';
 import { COPIED_NOTE, copiedNote } from './note';
 import { listFiles } from './walk';
 import { norm, resolveInRoot, ToolError, type Tool } from './types';
@@ -16,7 +17,7 @@ export const readTool: Tool = {
   readOnly: true,
   schema: {
     name: 'read',
-    description: 'Read a text file. Returns numbered lines.',
+    description: 'Read a text file. Returns lines as `number|line`; everything after the bar is the line itself, indentation included.',
     parameters: obj(
       { path: { type: 'string' }, offset: { type: 'integer', description: 'first line, 1-based' }, limit: { type: 'integer', description: 'max lines, default 300' } },
       ['path'],
@@ -30,7 +31,7 @@ export const readTool: Tool = {
     const offset = Math.max(1, Number(args.offset) || 1);
     const limit = Math.min(1000, Math.max(1, Number(args.limit) || 300));
     const slice = lines.slice(offset - 1, offset - 1 + limit);
-    const body = slice.map((l, i) => `${String(offset + i).padStart(5)}  ${l}`).join('\n');
+    const body = slice.map((l, i) => numbered(offset + i, l)).join('\n');
     const end = offset - 1 + slice.length;
     return end < lines.length ? `${body}\n[lines ${offset}-${end} of ${lines.length}; read with offset=${end + 1} for more]` : body || '(empty file)';
   },
@@ -99,7 +100,8 @@ export const editTool: Tool = {
     const count = text.split(o).length - 1;
     if (count > 1) many(count);
     if (count === 1) {
-      writeFileSync(abs, text.replace(o, () => n));
+      const shallow = startsInsideIndent(text, o) ? replaceIgnoringIndent(text, oldS, newS) : null;
+      writeFileSync(abs, shallow?.kind === 'ok' ? shallow.text : text.replace(o, () => n));
       ctx.edits.push({ path: rel, ok: true });
       return `edited ${rel}`;
     }
@@ -114,7 +116,7 @@ export const editTool: Tool = {
     const near = nearestLines(text, oldS);
     return fail(
       near
-        ? `old text not found in ${rel}. Nearest lines in the file (the "N| " prefix is the line number, not part of the line):\n${near}\nCopy the exact lines into old, without line numbers.`
+        ? `old text not found in ${rel}. Nearest lines in the file (the "N|" prefix is the line number, not part of the line):\n${near}\nCopy the exact lines into old, without line numbers.`
         : `old text not found in ${rel}. Read the file again and copy the exact lines.`,
     );
   },
@@ -140,7 +142,7 @@ export const grepTool: Tool = {
   schema: {
     name: 'grep',
     description:
-      'Search file contents with a regular expression (JavaScript syntax), faster than grep in the shell. Lines are printed as path:line: text.',
+      'Search file contents with a regular expression (JavaScript syntax), faster than grep in the shell. Lines are printed as path:line:text.',
     parameters: obj(
       {
         pattern: { type: 'string' },
@@ -197,7 +199,7 @@ export const grepTool: Tool = {
         const from = Math.max(i - ctxN, shownTo + 1);
         if (ctxN && shownTo >= 0 && from > shownTo + 1) out.push('--');
         for (let j = from; j <= Math.min(lines.length - 1, i + ctxN); j++) {
-          out.push(`${f}:${j + 1}${j === i ? ':' : '-'} ${lines[j].trimEnd().slice(0, 200)}`);
+          out.push(`${f}:${j + 1}${j === i ? ':' : '-'}${lines[j].trimEnd().slice(0, 200)}`);
           shownTo = j;
         }
       }

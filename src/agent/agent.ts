@@ -1941,7 +1941,7 @@ function breakLoop(a: State, calls: ToolCall[], outs: Map<string, string>, count
       continue;
     }
     if (text.length > 8000) text = `${text.slice(0, 8000)}\n...`;
-    files += `\n\nCurrent ${p} (the "N| " prefix is the line number):\n${text.split('\n').map((l, i) => `${i + 1}| ${l}`).join('\n')}`;
+    files += `\n\nCurrent ${p} (the "N|" prefix is the line number):\n${text.split('\n').map((l, i) => `${i + 1}|${l}`).join('\n')}`;
   }
   const passing = a.lastCheck?.code === 0;
   const failing = a.lastCheck && !passing ? `\n\nThe check \`${a.check}\` still fails:\n${shown(a.lastCheck, 2000)}` : '';
