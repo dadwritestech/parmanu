@@ -5,6 +5,7 @@ import { designFromEnv } from '../agent/design';
 import { hangFromEnv } from '../agent/hang';
 import { tidyFromEnv } from '../agent/trial';
 import { reviewFromEnv } from '../agent/codereview';
+import { startNudgeFromEnv } from '../agent/startnudge';
 import { lookFromEnv } from '../agent/lookgate';
 import { loopFromEnv } from '../agent/looper';
 import { pageLoadFromEnv } from '../agent/pageload';
@@ -77,6 +78,8 @@ export async function buildAgentDeps(s: AgentSetup): Promise<{ deps: AgentDeps; 
     tidy: tidyFromEnv(env),
     // A fresh conversation checks the finished work against the request; ANU_REVIEW=1 turns it on.
     review: reviewFromEnv(env),
+    // A reminder when time has gone and no project file has changed; ANU_START=1 turns it on.
+    startNudge: startNudgeFromEnv(env),
     // A run that built a web page has it opened and used in a real browser before it may end; ANU_LOOK=1 turns it on.
     look: lookFromEnv(env),
     // A page that throws while loading cannot pass; ANU_PAGELOAD=0 turns this off.

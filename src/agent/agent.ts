@@ -44,9 +44,10 @@ import { fullSchemas } from './fullprompt';
 import { DESIGN, DESIGN_SYSTEM, type DesignOpts, Designer, designFromEnv, BUG_NOTE, designMessage, designRequest, parseDesigns } from './design';
 import { BASELINE, FINISH, SET_CHECK } from './tools';
 import { tamperHits } from '../gates/gates';
-import { askTrial, keepIn, moveOut, namesIn, trialFiles } from './trial';
+import { askTrial, keepIn, moveOut, namesIn, projectTouched, trialFiles } from './trial';
 import { type Budget, budgetFor } from './window';
-import { ANSWER_NOW, changeView, parseReview, putBack, refuseForReview, REVIEW, REVIEW_SYSTEM, reviewMessage, reviewRequest, saveTree, testRuns, treeHash } from './codereview';
+import { ANSWER_NOW, changeView, midwayMessage, NOTE_PROBLEM, notesVerdict, noteText, parseReview, putBack, refuseForReview, REVIEW, REVIEW_SYSTEM, reviewMessage, reviewRequest, saveTree, testRuns, treeHash } from './codereview';
+import { START_AT, startMessage } from './startnudge';
 import { errorsAtStart, loadMessage, MAX_LOAD_REFUSALS, newErrors, type PageLoad, refusedMessage, worthRestoring } from './pageload';
 import { clipReport, type Look, LOOK_MIN_LEFT_MS, lookMessage, MAX_LOOKS, MAX_STUCK_LOOKS, STUCK_FAILS, pageState, pageToLookAt, worthSending, wrongAt } from './lookgate';
 
@@ -120,10 +121,15 @@ export interface AgentDeps {
    */
   tidy?: boolean;
   /**
-   * The fresh reviewer (codereview.ts): where the run would end done, a second conversation without history checks the
+   * The fresh reviewer (codereview.ts): where the run would end done, or late in a long run, a second conversation without history checks the
    * work against the request and its findings go back to the builder. Undefined is off; set from ANU_REVIEW (off).
    */
   review?: boolean;
+  /**
+   * The start reminder (startnudge.ts): when part of the time has gone and no file of the project has changed, say so.
+   * Undefined is off; set from ANU_START (off).
+   */
+  startNudge?: boolean;
   /**
    * The page walk (lookgate.ts): when the run built a web page, open it in a real browser, use every control, and
    * send the model back with what happened. Undefined is off; the runtime sets it from ANU_LOOK (off).
@@ -286,6 +292,8 @@ interface State {
   findings: string[];
   reviews: number;
   reviewedAt: string;
+  /** Start reminders passed or sent so far. */
+  startNudges: number;
 }
 
 const persisted = (a: State) => ({
@@ -323,6 +331,7 @@ const persisted = (a: State) => ({
   findings: a.findings,
   reviews: a.reviews,
   reviewedAt: a.reviewedAt,
+  startNudges: a.startNudges,
 });
 
 /**
@@ -478,7 +487,7 @@ function newState(deps: AgentDeps, session: Session, task: string, base: string)
     })(),
     lastScore: -1,
     packet: '',
-    before: deps.tidy ? changedFiles(deps.root, base).filter((f) => fileAtRef(deps.root, base, f) === null) : [],
+    before: deps.tidy || deps.review || deps.startNudge ? changedFiles(deps.root, base).filter((f) => fileAtRef(deps.root, base, f) === null) : [],
     wrote: new Set(),
     ran: new Set(),
     trialAsked: null,
@@ -486,6 +495,7 @@ function newState(deps: AgentDeps, session: Session, task: string, base: string)
     findings: [],
     reviews: 0,
     reviewedAt: '',
+    startNudges: 0,
   };
 }
 
@@ -569,6 +579,7 @@ function restoreState(a: State, st: Persisted): void {
   a.findings = st.findings ?? [];
   a.reviews = st.reviews ?? 0;
   a.reviewedAt = st.reviewedAt ?? '';
+  a.startNudges = st.startNudges ?? 0;
   a.packet = st.packet ?? taskMessage(a.task, repoOverview(a.deps.root, 1500), a.deps.window) + projectCheckNote(a.deps) + planNote(a.deps.plan);
   if (a.looper) {
     a.looper.pass = st.loopPass ?? 1;
@@ -617,6 +628,7 @@ export async function continueAgent(deps: AgentDeps, message: string, images?: I
   a.findings = [];
   a.reviews = 0;
   a.reviewedAt = '';
+  a.startNudges = 0;
   deps.ledger.append('user_message', { text: message });
   deps.ledger.append('run_start', { task: message, model: deps.profile.model, base, window: deps.window, mode: 'continue' });
   session.push({ role: 'user', content: message, ...(images?.length ? { images } : {}) });
@@ -806,9 +818,10 @@ const REVIEW_TOOLS = [readTool, grepTool, globTool, bashTool];
 
 /**
  * One review: a conversation of its own that may read and run commands, after which every file is as it was. Returns
- * the findings, '' when there are none, or null when no usable answer came.
+ * the findings, '' when there are none, or null when no usable answer came. Problems the reviewer noted on the way are
+ * added to `notes`, which outlives a review that is cut off.
  */
-async function freshReview(a: State): Promise<string | null> {
+async function freshReview(a: State, notes: string[], midway: boolean): Promise<string | null> {
   const { deps } = a;
   const left = a.deadline - Date.now();
   const deadline = Date.now() + Math.min(REVIEW.capMs, left * REVIEW.share);
@@ -823,19 +836,30 @@ async function freshReview(a: State): Promise<string | null> {
         change: changeView(deps.root, a.base, Math.min(80_000, Math.floor(deps.window * 0.9))),
         tests: testRuns(a.session.messages),
         before: a.findings,
+        midway,
       }),
     },
   ];
+  const tools = [...REVIEW_TOOLS.map((t) => t.schema), NOTE_PROBLEM];
   let asked = 0;
   for (let turn = 1; asked < 3; turn++) {
-    const r = await deps.llm.chat({
-      messages,
-      tools: REVIEW_TOOLS.map((t) => t.schema),
-      maxTokens: REVIEW.maxTokens,
-      thinkBudget: REVIEW.thinkBudget,
-      // Past its own deadline the reviewer still gets a minute or so to write the answer down.
-      timeoutMs: Math.max(90_000, deadline - Date.now()),
-    });
+    let r: ChatResult;
+    try {
+      r = await deps.llm.chat({
+        messages,
+        tools,
+        maxTokens: REVIEW.maxTokens,
+        thinkBudget: asked ? REVIEW.answerThink : REVIEW.thinkBudget,
+        // Past its own deadline the reviewer still gets time to write the answer down.
+        timeoutMs: asked ? REVIEW.answerMs : Math.max(45_000, deadline - Date.now()),
+      });
+    } catch (e) {
+      // One long thought used up the time: ask once for what it has.
+      if (asked || !(e instanceof InfraError) || !e.message.includes('TimeoutError')) throw e;
+      asked++;
+      messages.push({ role: 'user', content: ANSWER_NOW('The time for this review is up.') });
+      continue;
+    }
     deps.ledger.append('review_llm', { turn: a.turn, step: turn, prompt: r.usage.prompt, completion: r.usage.completion });
     messages.push({ role: 'assistant', content: r.content, ...(r.toolCalls.length ? { toolCalls: r.toolCalls } : {}), ...(lean && r.reasoning ? { reasoning: r.reasoning } : {}) });
     if (!r.toolCalls.length) {
@@ -847,8 +871,17 @@ async function freshReview(a: State): Promise<string | null> {
       continue;
     }
     for (const call of r.toolCalls) {
+      if (call.name === NOTE_PROBLEM.name) {
+        const note = noteText(call.args);
+        if (note && !notes.includes(note)) {
+          notes.push(note);
+          deps.ledger.append('review_note', { turn: a.turn, step: turn, text: note });
+        }
+        messages.push({ role: 'tool', toolCallId: call.id, content: note ? 'Noted.' : 'Not noted: say in `wrong` what is wrong.' });
+        continue;
+      }
       const tool = REVIEW_TOOLS.find((t) => t.schema.name === call.name);
-      const no = asked ? 'Not run: the review is over.' : !tool ? `There is no ${call.name} here. Your tools: ${REVIEW_TOOLS.map((t) => t.schema.name).join(', ')}.` : call.name === 'bash' ? refuseForReview(String(call.args.cmd ?? '')) : null;
+      const no = asked ? 'Not run: the review is over.' : !tool ? `There is no ${call.name} here. Your tools: ${tools.map((t) => t.name).join(', ')}.` : call.name === 'bash' ? refuseForReview(String(call.args.cmd ?? '')) : null;
       let out = no ?? '';
       if (no === null) {
         try {
@@ -875,7 +908,7 @@ async function freshReview(a: State): Promise<string | null> {
  * The fresh reviewer's gate: null when it is off, has had its turns, saw exactly these files before, found nothing, or
  * could not answer. The review can fail; the run cannot fail because of it.
  */
-async function reviewBlocks(a: State): Promise<string | null> {
+async function reviewBlocks(a: State, midway = false): Promise<string | null> {
   const { deps } = a;
   if (!deps.review || deps.chat || a.reviews >= REVIEW.max || a.deadline - Date.now() < REVIEW.minLeftMs) return null;
   const saved = saveTree(deps.root, a.base);
@@ -886,8 +919,9 @@ async function reviewBlocks(a: State): Promise<string | null> {
   const t0 = Date.now();
   let found: string | null = null;
   let error = '';
+  const notes: string[] = [];
   try {
-    found = await freshReview(a);
+    found = await freshReview(a, notes, midway);
   } catch (e) {
     if (!(e instanceof InfraError)) throw e;
     error = e.message;
@@ -895,12 +929,33 @@ async function reviewBlocks(a: State): Promise<string | null> {
     const back = putBack(deps.root, a.base, saved);
     if (back.length) deps.ledger.append('review_put_back', { turn: a.turn, files: back });
   }
-  deps.ledger.append('review', { turn: a.turn, n: a.reviews, ms: Date.now() - t0, ok: found !== null, findings: found ?? '', ...(error ? { error } : {}) });
+  const ok = found !== null;
+  found ??= notesVerdict(notes);
+  deps.ledger.append('review', { turn: a.turn, n: a.reviews, midway, ms: Date.now() - t0, ok, findings: found, ...(error ? { error } : {}) });
   if (!found) return null;
   a.findings.push(found);
   a.idle = 0;
   a.deep = true;
-  return reviewMessage(found);
+  return midway ? midwayMessage(found, Math.max(1, Math.round((a.deadline - Date.now()) / 60_000))) : reviewMessage(found);
+}
+
+/** What the clock calls for between two turns: a reminder that nothing has been built yet, or the first review of a long run. */
+async function clockNotes(a: State): Promise<string | null> {
+  const { deps } = a;
+  if (deps.chat || (!deps.review && !deps.startNudge)) return null;
+  const share = 1 - (a.deadline - Date.now()) / deps.wallMs;
+  const touched = () => projectTouched({ root: deps.root, base: a.base, before: a.before, ran: a.ran });
+  if (deps.startNudge && a.startNudges < START_AT.length && share >= START_AT[a.startNudges]!) {
+    // One long turn can pass several marks at once; that is still one reminder.
+    a.startNudges = START_AT.filter((s) => share >= s).length;
+    if (!touched()) {
+      const text = startMessage(Math.round((share * deps.wallMs) / 60_000), Math.round(deps.wallMs / 60_000));
+      deps.ledger.append('nudge', { turn: a.turn, text: text.slice(0, 80) });
+      return text;
+    }
+  }
+  if (deps.review && !a.reviews && share >= REVIEW.clock && touched()) return reviewBlocks(a, true);
+  return null;
 }
 
 /** Everything that may send a run back when it would end done: what the page really does, then the spec audit, then its trial files, then the fresh reviewer. */
@@ -2035,6 +2090,8 @@ async function loop(a: State): Promise<RunResult> {
     if (quiet && a.looper?.due({ tokens: session.tokens(), checkFailedThisTurn: checkFailed, lastEditFailed: a.lastEditFailed, green: Boolean(a.green) })) {
       await loopPass(a);
     }
+    const clock = await clockNotes(a);
+    if (clock) session.push({ role: 'user', content: clock });
     // Chat: what the user typed during this step goes in before the next model call.
     for (const text of deps.steer?.() ?? []) session.push({ role: 'user', content: text });
     session.setState(persisted(a));

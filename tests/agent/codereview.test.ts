@@ -1,8 +1,9 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type AgentDeps, runAgent } from '../../src/agent/agent';
-import { changeView, parseReview, putBack, refuseForReview, reviewFromEnv, saveTree, testRuns } from '../../src/agent/codereview';
+import { changeView, notesVerdict, noteText, parseReview, putBack, refuseForReview, reviewFromEnv, saveTree, testRuns } from '../../src/agent/codereview';
+import { startNudgeFromEnv } from '../../src/agent/startnudge';
 import { HeadlessAsker } from '../../src/ask/asker';
 import { snapshotBaseline } from '../../src/git/git';
 import { Ledger } from '../../src/ledger/ledger';
@@ -21,10 +22,13 @@ const BAD = 'REQUIREMENTS\n- docs: NOT MET\nPROBLEMS\n1. WHERE: math.js:1\n   WR
 class Two implements LLM {
   builder: ChatRequest[] = [];
   reviewer: ChatRequest[] = [];
+  /** Runs before each builder reply, with its number from 1. */
+  onBuild: (n: number) => void = () => {};
   constructor(private build: Step[], private review: Step[]) {}
   async chat(req: ChatRequest): Promise<ChatResult> {
     const mine = req.messages[0].content.includes('reviewing a change');
     (mine ? this.reviewer : this.builder).push(structuredClone(req));
+    if (!mine) this.onBuild(this.builder.length);
     const s = (mine ? this.review : this.build).shift();
     if (s === undefined) throw new Error(`${mine ? 'reviewer' : 'builder'} script ran out`);
     if (s instanceof Error) throw s;
@@ -34,11 +38,12 @@ class Two implements LLM {
   }
 }
 
-async function run(build: Step[], review: Step[], more: Partial<AgentDeps> = {}) {
+async function run(build: Step[], review: Step[], more: Partial<AgentDeps> = {}, onBuild?: (n: number) => void) {
   const root = makeRepo(fixtureFiles('js-add'));
   const dir = join(root, '.anu', 'runs', 'r1');
   const ledger = new Ledger(join(dir, 'ledger.jsonl'));
   const m = new Two(build, review);
+  if (onBuild) m.onBuild = onBuild;
   const res = await runAgent(
     { root, llm: m, profile: profileFor('fake'), asker: new HeadlessAsker(), ledger, wallMs: 3_600_000, includeGlobal: false, window: 32768, sessionPath: join(dir, 'session.jsonl'), design: null, review: true, ...more },
     'add() must add, and document it',
@@ -78,7 +83,7 @@ describe('fresh reviewer', () => {
   });
   test('the reviewer has no edit tool', async () => {
     const r = await run([FIX, DONE], [['edit', { path: 'math.js', old: 'a', new: 'b' }], CLEAN]);
-    expect(r.m.reviewer[0].tools!.map((t) => t.name).sort()).toEqual(['bash', 'glob', 'grep', 'read']);
+    expect(r.m.reviewer[0].tools!.map((t) => t.name).sort()).toEqual(['bash', 'glob', 'grep', 'note_problem', 'read']);
     expect(has(r.m.reviewer[1], 'There is no edit here')).toBe(true);
   });
   test('a reviewer that never answers in form stops after three tries, also when it goes back to calling tools', async () => {
@@ -101,6 +106,70 @@ describe('fresh reviewer', () => {
     expect((await run([FIX, DONE], [], { review: undefined })).m.reviewer).toHaveLength(0);
     expect((await run([FIX, DONE], [], { wallMs: 300_000 })).m.reviewer).toHaveLength(0);
     expect([reviewFromEnv({}), reviewFromEnv({ ANU_REVIEW: '1' })]).toEqual([false, true]);
+  });
+});
+
+const NOTE: Step = ['note_problem', { where: 'math.js:1', wrong: 'no docs', seen: 'read it' }];
+const READ: Step = ['read', { path: 'math.js' }];
+const TIMEOUT = new InfraError('LLM request failed after 1 attempts: TimeoutError');
+
+describe('a review that is cut off', () => {
+  test('its notes reach the builder', async () => {
+    const r = await run([FIX, DONE, DONE], [NOTE, new InfraError('server gone')]);
+    expect(has(r.m.builder[2], '1. WHERE: math.js:1\n   WRONG: no docs\n   SEEN: read it')).toBe(true);
+    expect(r.ledger.ofType('review')[0]).toMatchObject({ ok: false, error: 'server gone', findings: expect.stringContaining('no docs') });
+  });
+  test('after a timeout it is asked once for an answer, with little thinking', async () => {
+    const r = await run([FIX, DONE, DONE], [READ, TIMEOUT, BAD]);
+    expect(has(r.m.reviewer[2], 'time for this review is up')).toBe(true);
+    expect(r.m.reviewer[2].thinkBudget).toBeLessThan(r.m.reviewer[1].thinkBudget!);
+    expect(r.ledger.ofType('review')[0]).toMatchObject({ ok: true });
+    const twice = await run([FIX, DONE], [TIMEOUT, TIMEOUT]);
+    expect([twice.m.reviewer.length, twice.res.status]).toEqual([2, 'done']);
+  });
+  test('a finished answer counts, not the notes: the reviewer may have taken one back', async () => {
+    const r = await run([FIX, DONE], [NOTE, CLEAN]);
+    expect([r.m.builder.length, r.res.status]).toEqual([2, 'done']);
+  });
+  test('an empty note is not kept', () => {
+    expect(noteText({ where: 'a.js:1' })).toBeNull();
+    expect(notesVerdict([])).toBe('');
+  });
+});
+
+describe('by the clock', () => {
+  // The clock is moved, not waited for: before the builder's n-th reply, `min` minutes of the hour have gone.
+  const at = (marks: Record<number, number>) => {
+    const t0 = Date.now();
+    return (n: number) => { if (marks[n] !== undefined) setSystemTime(new Date(t0 + marks[n] * 60_000)); };
+  };
+  afterEach(() => setSystemTime());
+
+  test('a run still working at 70% of its time is reviewed then, and again at the finish', async () => {
+    const more: Step = ['edit', { path: 'math.js', old: 'return a + b;', new: 'return a + b; // sum' }];
+    const r = await run([FIX, READ, more, DONE], [BAD, CLEAN], {}, at({ 2: 43 }));
+    expect(r.ledger.ofType('review').map((e) => (e as { midway?: boolean }).midway)).toEqual([true, false]);
+    expect(has(r.m.reviewer[0], 'Still working')).toBe(true);
+    expect(has(r.m.builder[2], 'REVIEW while you work. You have about 17 minutes left')).toBe(true);
+    expect(has(r.m.builder[1], 'REVIEW')).toBe(false);
+  });
+  test('not before then, not when it had one, not when only trial scripts exist', async () => {
+    expect((await run([FIX, READ, DONE], [CLEAN], {}, at({ 2: 40 }))).ledger.ofType('review')).toMatchObject([{ midway: false }]);
+    expect((await run([FIX, DONE, READ, DONE], [BAD], {}, at({ 3: 43 }))).m.reviewer).toHaveLength(1);
+    const trial: Step = ['write', { path: 'tmp_try.js', content: 'console.log(1)' }];
+    expect((await run([trial, READ, DONE, DONE], [CLEAN], {}, at({ 2: 43, 3: 56 }))).m.reviewer).toHaveLength(0);
+  });
+  test('the start reminder comes when no project file has changed, once per mark', async () => {
+    const said = (r: ChatRequest) => r.messages.filter((x) => x.content.startsWith('TIME:')).length;
+    const trial: Step = ['write', { path: 'tmp_try.js', content: 'console.log(1)' }];
+    const r = await run([trial, READ, READ, READ, FIX, READ, DONE], [], { review: undefined, startNudge: true }, at({ 2: 11, 4: 31, 6: 40 }));
+    expect(r.m.builder.map(said)).toEqual([0, 0, 1, 1, 2, 2, 2]);
+    expect(has(r.m.builder[2], '11 of 60 minutes')).toBe(true);
+    const early = await run([FIX, READ, DONE], [], { review: undefined, startNudge: true }, at({ 2: 31 }));
+    expect(said(early.m.builder[2])).toBe(0);
+    const off = await run([READ, FIX, DONE], [], { review: undefined }, at({ 1: 31 }));
+    expect(said(off.m.builder[2])).toBe(0);
+    expect([startNudgeFromEnv({}), startNudgeFromEnv({ ANU_START: '1' })]).toEqual([false, true]);
   });
 });
 

@@ -74,6 +74,21 @@ export function trialFiles(t: TrialInput): { sure: string[]; ask: string[] } {
   return { sure: free.filter(([, k]) => k === 'sure').map(([f]) => f), ask: free.filter(([, k]) => k === 'ask').map(([f]) => f) };
 }
 
+/**
+ * Whether the run has begun on the project itself: an existing file changed, or a new one that is not a trial script.
+ * A new script in the top folder that the model also ran counts as a trial.
+ */
+export function projectTouched(t: Pick<TrialInput, 'root' | 'base' | 'before' | 'ran'>): boolean {
+  const before = new Set(t.before);
+  const ran = new Set(t.ran);
+  return changedFiles(t.root, t.base).some((f) => {
+    if (fileAtRef(t.root, t.base, f) !== null) return true;
+    if (before.has(f)) return false;
+    const name = basename(f);
+    return !STRONG.test(name) && !STRONG_DIR.test(f) && !(!f.includes('/') && ran.has(name) && (SCRIPT.test(f) || OUTPUT.test(f)));
+  });
+}
+
 export const askTrial = (files: string[]) =>
   `Before finishing: ${files.join(', ')} ${files.length === 1 ? 'looks like a trial file' : 'look like trial files'} you made while working, not part of the change. ${files.length === 1 ? 'It' : 'They'} will be moved out of the project when the run ends; do not delete ${files.length === 1 ? 'it' : 'them'} yourself. If the task needs ${files.length === 1 ? 'it' : 'one of them'} in the project, call finish with a summary that starts with "KEEP: " and the path. Otherwise call finish again.`;
 

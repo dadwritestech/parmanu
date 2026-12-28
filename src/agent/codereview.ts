@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { changedFiles, fileAtRef, git, revertFiles } from '../git/git';
-import type { Message } from '../llm/types';
+import type { Message, ToolSchema } from '../llm/types';
 
 /**
  * The fresh reviewer: where a run would end done, a second conversation with no history checks the work against every
@@ -18,6 +18,14 @@ export const REVIEW = {
   /** The review is cut off at this share of the time left, and at capMs. */
   share: 0.35,
   capMs: 12 * 60_000,
+  /**
+   * A run still going at this share of its time gets its first review then. Three of six 27B runs used their whole hour
+   * and so never had one; at 70% there are about 6 minutes for the review and 12 to act on it.
+   */
+  clock: 0.7,
+  /** Writing the answer: little thinking and its own time. One review thought for two minutes, then ran out while answering. */
+  answerThink: 1_000,
+  answerMs: 120_000,
   /** With less time than this left, the run ends without a review: the builder could not act on it. */
   minLeftMs: 6 * 60_000,
   /** Share of the context window after which the reviewer must answer. */
@@ -34,6 +42,34 @@ export const reviewFromEnv = (env: Record<string, string | undefined>): boolean 
 export const REVIEW_SYSTEM = `You are a senior engineer reviewing a change someone else made to a repository, before it is handed in. You did not write it, and the author may be wrong about it being finished.
 You can read files, search, and run commands. You do not fix anything: every file you create or change is put back when the review ends. To try something, run a short script from the shell.
 Do not trust the author's tests to prove the change right. Run them, and also try the behaviour the request describes yourself, above all the cases the author's tests leave out.`;
+
+/** The reviewer's notebook: what it has shown so far, so a review that is cut off still hands something back. */
+export const NOTE_PROBLEM: ToolSchema = {
+  name: 'note_problem',
+  description: 'Write down one problem as soon as you have shown it is real. If the review is cut off, these notes are what the author gets.',
+  parameters: {
+    type: 'object',
+    properties: {
+      where: { type: 'string', description: 'file:line' },
+      wrong: { type: 'string', description: 'What happens, and what the request says should happen' },
+      seen: { type: 'string', description: 'The command you ran and what it printed, or the code that shows it' },
+      fix: { type: 'string', description: 'The change to make' },
+    },
+    required: ['where', 'wrong', 'seen'],
+  },
+};
+
+const line = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+
+/** One note in the form of a finding, or null when it does not say what is wrong. */
+export function noteText(args: Record<string, unknown>): string | null {
+  if (!line(args.wrong)) return null;
+  const rows = [['WRONG', line(args.wrong)], ['SEEN', line(args.seen)], ['FIX', line(args.fix)]].filter(([, v]) => v);
+  return cut([`WHERE: ${line(args.where) || '(not said)'}`, ...rows.map(([k, v]) => `   ${k}: ${v}`)].join('\n'), 1_500);
+}
+
+/** The notes as a numbered list, as parseReview would give it; '' when there are none. */
+export const notesVerdict = (notes: string[]): string => cut(notes.slice(0, 8).map((n, i) => `${i + 1}. ${n}`).join('\n'), REVIEW.verdictChars);
 
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}\n…(cut; read the file for the rest)` : s);
 
@@ -77,6 +113,8 @@ export interface ReviewAsk {
   tests: string;
   /** Findings already sent in this run. */
   before: string[];
+  /** The author is still working: the review was started by the clock. */
+  midway?: boolean;
 }
 
 const FORMAT = `REQUIREMENTS
@@ -95,13 +133,17 @@ export function reviewRequest(v: ReviewAsk): string {
   if (v.before.length) {
     parts.push(`# Your earlier findings\nThe author has worked on these. Check first whether each one is really fixed, and that the fixes broke nothing.\n${v.before.join('\n\n')}`);
   }
+  if (v.midway) {
+    parts.push('# Where the author is\nStill working, with little time left, so parts may be missing. Put what is missing or wrong in the order it matters for the request: wrong behaviour first, then missing tests, docs and changelog, then leftovers.');
+  }
   parts.push(`# What to do
 1. Split the request into its separate requirements, down to single sentences and notes. Include tests, docs, types and changelog where the request or the project's habits ask for them.
 2. For each one, find the code that does it and check that it does. Run it where you can, with a time limit on anything that could hang.
 3. Run the author's new tests and the existing tests near the change.
 4. Look for what should not be there: trial scripts, debug output, unrelated edits, broken formatting.
+Call note_problem for each problem as soon as you have shown it; your time is short and may run out.
 Report only what is really wrong and what you can show. Leave out style, naming and nice-to-haves. A test that also fails without this change is not a problem.
-When done, answer without calling a tool, in exactly this form, with at most 8 problems, worst first:
+When done, answer without calling a tool, in exactly this form, with every problem that still stands, your notes included, at most 8, worst first:
 
 ${FORMAT}`);
   return parts.join('\n\n');
@@ -122,6 +164,13 @@ export function parseReview(raw: string): Verdict {
   if (unmet.length) return { kind: 'problems', text: cut(unmet.map((l) => l.trim()).join('\n'), REVIEW.verdictChars) };
   return /\bNO PROBLEMS\b/i.test(text) ? { kind: 'clean' } : { kind: 'unusable' };
 }
+
+export const midwayMessage = (verdict: string, minutesLeft: number) =>
+  `REVIEW while you work. You have about ${minutesLeft} minutes left. A reviewer with a fresh view, who did not write this code, checked what is there so far against the request. What they found:
+
+${verdict}
+
+Take these in order. Confirm each one first: run what the reviewer ran, or read the lines named. Fix it if it is real; if the request or the code shows the reviewer is wrong, leave the code as it is. Do not undo work that is right, and start nothing large that the request does not ask for. Then finish what is still missing, run the tests, and call finish before the time is up.`;
 
 export const reviewMessage = (verdict: string) =>
   `REVIEW before finishing. A reviewer with a fresh view, who did not write this code, checked it against the request. The work is not finished yet. What they found:
