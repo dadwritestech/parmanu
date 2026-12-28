@@ -1,19 +1,32 @@
 import type { ShellResult } from '../tools/shell';
 
 /**
- * Failing test ids in runner output: pytest (summary lines and -v lines), unittest and Django's runner, and sympy's
- * bin/test section headers. Names only have to be consistent between two runs of the same command.
+ * Failing test ids in runner output: pytest (summary lines and -v lines), unittest and Django's runner, sympy's
+ * bin/test section headers, node:test, vitest, jest, go and cargo. Names only have to be consistent between two runs
+ * of the same command.
  */
 const PATTERNS = [
   /^(?:FAILED|ERROR) (\S+::\S+)/gm,
   /^(\S+::\S+) (?:FAILED|ERROR)\b/gm,
   /^(?:FAIL|ERROR): (\S+ \([^)\n]+\))/gm,
   /^_{3,} (\S+\.py:\S+) _{3,}$/gm,
+  // pytest, a test file that cannot be imported
+  /^ERROR (\S+\.py)(?= - |$)/gm,
+  // node:test, spec and TAP reporters
+  /^\s*✖ (.+?) \(\d[\d.]*ms\)$/gm,
+  /^\s*not ok \d+ - (.+?)(?: # .*)?$/gm,
+  // vitest " FAIL  file > suite > test", and jest "  ● suite › test"
+  /^ ?FAIL {2}(\S.* > .+?)$/gm,
+  /^ {2}● (.+ › .+)$/gm,
+  // go test, and cargo
+  /^\s*--- FAIL: (\S+)/gm,
+  /^test (\S+) \.\.\. FAILED$/gm,
 ];
 
 export function failingTests(out: string): Set<string> {
   const s = new Set<string>();
-  for (const re of PATTERNS) for (const m of out.matchAll(re)) s.add(m[1]);
+  const text = out.replace(/\x1b\[[0-9;]*m/g, '').replace(/\r/g, '');
+  for (const re of PATTERNS) for (const m of text.matchAll(re)) s.add(m[1]);
   return s;
 }
 

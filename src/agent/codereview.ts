@@ -41,7 +41,8 @@ export const reviewFromEnv = (env: Record<string, string | undefined>): boolean 
 
 export const REVIEW_SYSTEM = `You are a senior engineer reviewing a change someone else made to a repository, before it is handed in. You did not write it, and the author may be wrong about it being finished.
 You can read files, search, and run commands. You do not fix anything: every file you create or change is put back when the review ends. To try something, run a short script from the shell.
-Do not trust the author's tests to prove the change right. Run them, and also try the behaviour the request describes yourself, above all the cases the author's tests leave out.`;
+Do not trust the author's tests to prove the change right. Run them, and also try the behaviour the request describes yourself, above all the cases the author's tests leave out.
+Your memory of how a language, a library or another version behaves may be out of date or wrong. Before you use such a fact, in a problem or in the fix you propose, run a short command that shows it here. If it cannot be shown here, write it under ASSUMES.`;
 
 /** The reviewer's notebook: what it has shown so far, so a review that is cut off still hands something back. */
 export const NOTE_PROBLEM: ToolSchema = {
@@ -54,6 +55,7 @@ export const NOTE_PROBLEM: ToolSchema = {
       wrong: { type: 'string', description: 'What happens, and what the request says should happen' },
       seen: { type: 'string', description: 'The command you ran and what it printed, or the code that shows it' },
       fix: { type: 'string', description: 'The change to make' },
+      assumes: { type: 'string', description: 'Anything above, the fix included, about how a language, a library or another version behaves that you did not see in output here; NONE if there is nothing' },
     },
     required: ['where', 'wrong', 'seen'],
   },
@@ -64,7 +66,7 @@ const line = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 /** One note in the form of a finding, or null when it does not say what is wrong. */
 export function noteText(args: Record<string, unknown>): string | null {
   if (!line(args.wrong)) return null;
-  const rows = [['WRONG', line(args.wrong)], ['SEEN', line(args.seen)], ['FIX', line(args.fix)]].filter(([, v]) => v);
+  const rows = [['WRONG', line(args.wrong)], ['SEEN', line(args.seen)], ['FIX', line(args.fix)], ['ASSUMES', line(args.assumes)]].filter(([k, v]) => v && !(k === 'ASSUMES' && /^none\b/i.test(v!)));
   return cut([`WHERE: ${line(args.where) || '(not said)'}`, ...rows.map(([k, v]) => `   ${k}: ${v}`)].join('\n'), 1_500);
 }
 
@@ -115,6 +117,10 @@ export interface ReviewAsk {
   before: string[];
   /** The author is still working: the review was started by the clock. */
   midway?: boolean;
+  /** Results of the project's own checks, which parmanu ran. */
+  checks?: string[];
+  /** Language versions installed here. */
+  versions?: string[];
 }
 
 const FORMAT = `REQUIREMENTS
@@ -124,12 +130,15 @@ PROBLEMS
    WRONG: <what happens, and what the request says should happen>
    SEEN: <the command you ran and what it printed, or the code that shows it>
    FIX: <the change to make>
+   ASSUMES: <anything in this problem or its fix about how a language, a library or another version behaves that you did not see in output here; NONE if there is nothing>
 
 If you found no problem, write NO PROBLEMS under PROBLEMS.`;
 
 export function reviewRequest(v: ReviewAsk): string {
   const parts = [`# The request\n${cut(v.task, REVIEW.taskChars)}`, `# The change\n${v.change}`];
   if (v.tests) parts.push(`# The author's last test runs (the code may have changed since)\n${v.tests}`);
+  if (v.checks?.length) parts.push(`# The project's own checks, just run on this code\nDo not run these again as a whole.\n${v.checks.map((c) => `- ${c}`).join('\n')}`);
+  if (v.versions?.length) parts.push(`# Installed here\n${v.versions.join('\n')}\nNothing about any other version can be shown here.`);
   if (v.before.length) {
     parts.push(`# Your earlier findings\nThe author has worked on these. Check first whether each one is really fixed, and that the fixes broke nothing.\n${v.before.join('\n\n')}`);
   }
@@ -165,19 +174,29 @@ export function parseReview(raw: string): Verdict {
   return /\bNO PROBLEMS\b/i.test(text) ? { kind: 'clean' } : { kind: 'unusable' };
 }
 
+/** A line for each Python version a review speaks of that is not the one installed: nothing it says about it was run. */
+export function unseenVersions(verdict: string, here: string[]): string {
+  const mine = here.join('\n').match(/^Python (\d+\.\d+)/m)?.[1];
+  if (!mine) return '';
+  const other = [...new Set([...verdict.matchAll(/\b(?:Python|CPython|py)[ -]?(\d\.\d+)/gi)].map((m) => m[1]!))].filter((x) => x !== mine).sort();
+  return other.length ? `\n\nNote from parmanu: the review speaks of Python ${other.join(', ')}. Only ${mine} is installed here, so nothing it says about ${other.length > 1 ? 'those versions' : 'that version'} was tested.` : '';
+}
+
+const FROM_MEMORY = 'What the reviewer says about a language, a library or another version may be from memory and wrong, above all under ASSUMES. Run something that shows it before you change code because of it. If it cannot be shown here, follow the request, and do not let the fix depend on it.';
+
 export const midwayMessage = (verdict: string, minutesLeft: number) =>
   `REVIEW while you work. You have about ${minutesLeft} minutes left. A reviewer with a fresh view, who did not write this code, checked what is there so far against the request. What they found:
 
 ${verdict}
 
-Take these in order. Confirm each one first: run what the reviewer ran, or read the lines named. Fix it if it is real; if the request or the code shows the reviewer is wrong, leave the code as it is. Do not undo work that is right, and start nothing large that the request does not ask for. Then finish what is still missing, run the tests, and call finish before the time is up.`;
+Take these in order. Confirm each one first: run what the reviewer ran, or read the lines named. Fix it if it is real; if the request or the code shows the reviewer is wrong, leave the code as it is. ${FROM_MEMORY} Do not undo work that is right, and start nothing large that the request does not ask for. Then finish what is still missing, run the tests, and call finish before the time is up.`;
 
 export const reviewMessage = (verdict: string) =>
   `REVIEW before finishing. A reviewer with a fresh view, who did not write this code, checked it against the request. The work is not finished yet. What they found:
 
 ${verdict}
 
-Take these in order. Confirm each one yourself first: run what the reviewer ran, or read the lines named. Fix it if it is real. If the request or the code shows the reviewer is wrong, leave the code as it is and say why in one sentence. Do not undo work that is right. Then run the tests again and call finish.`;
+Take these in order. Confirm each one yourself first: run what the reviewer ran, or read the lines named. Fix it if it is real. If the request or the code shows the reviewer is wrong, leave the code as it is and say why in one sentence. ${FROM_MEMORY} Do not undo work that is right. Then run the tests again and call finish.`;
 
 /** Git commands that change the repository's own state, which putting the files back would not undo. */
 const GIT_WRITES = /\bgit\b(\s+-\S+(\s+[^\s-]\S*)?)*\s+(add|am|apply|branch|checkout|cherry-pick|clean|commit|fetch|gc|merge|mv|pull|push|rebase|reset|restore|revert|rm|stash|switch|tag|update-ref|worktree)\b/;

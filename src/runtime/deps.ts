@@ -4,6 +4,7 @@ import { callSiteFromEnv } from '../agent/callsite';
 import { designFromEnv } from '../agent/design';
 import { hangFromEnv } from '../agent/hang';
 import { tidyFromEnv } from '../agent/trial';
+import { checksFromEnv } from '../agent/checks';
 import { reviewFromEnv } from '../agent/codereview';
 import { startNudgeFromEnv } from '../agent/startnudge';
 import { lookFromEnv } from '../agent/lookgate';
@@ -76,6 +77,8 @@ export async function buildAgentDeps(s: AgentSetup): Promise<{ deps: AgentDeps; 
     specAudit: specAuditFromEnv(env),
     // The model's own trial scripts leave the project when a run ends; ANU_TIDY=0 leaves them.
     tidy: tidyFromEnv(env),
+    // The project's own type check and tests run before a run may end; ANU_CHECKS=1 turns it on.
+    checks: checksFromEnv(env),
     // A fresh conversation checks the finished work against the request; ANU_REVIEW=1 turns it on.
     review: reviewFromEnv(env),
     // A reminder when time has gone and no project file has changed; ANU_START=1 turns it on.

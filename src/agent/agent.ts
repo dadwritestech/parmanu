@@ -20,7 +20,7 @@ import { bashTool } from '../tools/bash';
 import { lookupTool } from '../tools/lookup';
 import { editTool, globTool, grepTool, readTool, writeTool } from '../tools/fs';
 import { noteTool, planTool, renderPlan } from '../tools/meta';
-import { pipefail, runShell } from '../tools/shell';
+import { pipefail, runShell, type ShellResult } from '../tools/shell';
 import type { Tool, ToolContext } from '../tools/types';
 import { atCheckpoint, type Checkpoint, restoreCheckpoint, takeCheckpoint } from './checkpoint';
 import { compareRuns } from './baseline';
@@ -46,7 +46,8 @@ import { BASELINE, FINISH, SET_CHECK } from './tools';
 import { tamperHits } from '../gates/gates';
 import { askTrial, keepIn, moveOut, namesIn, projectTouched, trialFiles } from './trial';
 import { type Budget, budgetFor } from './window';
-import { ANSWER_NOW, changeView, midwayMessage, NOTE_PROBLEM, notesVerdict, noteText, parseReview, putBack, refuseForReview, REVIEW, REVIEW_SYSTEM, reviewMessage, reviewRequest, saveTree, testRuns, treeHash } from './codereview';
+import { ANSWER_NOW, changeView, midwayMessage, NOTE_PROBLEM, notesVerdict, noteText, parseReview, putBack, refuseForReview, REVIEW, REVIEW_SYSTEM, reviewMessage, reviewRequest, saveTree, testRuns, treeHash, unseenVersions } from './codereview';
+import { CHECKS, projectChecks } from './checks';
 import { START_AT, startMessage } from './startnudge';
 import { errorsAtStart, loadMessage, MAX_LOAD_REFUSALS, newErrors, type PageLoad, refusedMessage, worthRestoring } from './pageload';
 import { clipReport, type Look, LOOK_MIN_LEFT_MS, lookMessage, MAX_LOOKS, MAX_STUCK_LOOKS, STUCK_FAILS, pageState, pageToLookAt, worthSending, wrongAt } from './lookgate';
@@ -125,6 +126,11 @@ export interface AgentDeps {
    * work against the request and its findings go back to the builder. Undefined is off; set from ANU_REVIEW (off).
    */
   review?: boolean;
+  /**
+   * The project's own checks (checks.ts): before the run may end done, run the project's type check and whole test
+   * command, and send the model back for what fails only with its change. Undefined is off; set from ANU_CHECKS (off).
+   */
+  checks?: boolean;
   /**
    * The start reminder (startnudge.ts): when part of the time has gone and no file of the project has changed, say so.
    * Undefined is off; set from ANU_START (off).
@@ -292,6 +298,12 @@ interface State {
   findings: string[];
   reviews: number;
   reviewedAt: string;
+  /** The project's own checks: versions of the change they judged, times they sent the run back, and their last results. */
+  checked: string[];
+  checkBacks: number;
+  checkNotes: string[];
+  checkOriginal: Map<string, ShellResult>;
+  checkSlow: Set<string>;
   /** Start reminders passed or sent so far. */
   startNudges: number;
 }
@@ -331,6 +343,10 @@ const persisted = (a: State) => ({
   findings: a.findings,
   reviews: a.reviews,
   reviewedAt: a.reviewedAt,
+  checked: a.checked,
+  checkBacks: a.checkBacks,
+  checkNotes: a.checkNotes,
+  checkSlow: [...a.checkSlow],
   startNudges: a.startNudges,
 });
 
@@ -487,7 +503,7 @@ function newState(deps: AgentDeps, session: Session, task: string, base: string)
     })(),
     lastScore: -1,
     packet: '',
-    before: deps.tidy || deps.review || deps.startNudge ? changedFiles(deps.root, base).filter((f) => fileAtRef(deps.root, base, f) === null) : [],
+    before: deps.tidy || deps.review || deps.checks || deps.startNudge ? changedFiles(deps.root, base).filter((f) => fileAtRef(deps.root, base, f) === null) : [],
     wrote: new Set(),
     ran: new Set(),
     trialAsked: null,
@@ -495,6 +511,11 @@ function newState(deps: AgentDeps, session: Session, task: string, base: string)
     findings: [],
     reviews: 0,
     reviewedAt: '',
+    checked: [],
+    checkBacks: 0,
+    checkNotes: [],
+    checkOriginal: new Map(),
+    checkSlow: new Set(),
     startNudges: 0,
   };
 }
@@ -579,6 +600,10 @@ function restoreState(a: State, st: Persisted): void {
   a.findings = st.findings ?? [];
   a.reviews = st.reviews ?? 0;
   a.reviewedAt = st.reviewedAt ?? '';
+  a.checked = st.checked ?? [];
+  a.checkBacks = st.checkBacks ?? 0;
+  a.checkNotes = st.checkNotes ?? [];
+  a.checkSlow = new Set(st.checkSlow ?? []);
   a.startNudges = st.startNudges ?? 0;
   a.packet = st.packet ?? taskMessage(a.task, repoOverview(a.deps.root, 1500), a.deps.window) + projectCheckNote(a.deps) + planNote(a.deps.plan);
   if (a.looper) {
@@ -628,6 +653,10 @@ export async function continueAgent(deps: AgentDeps, message: string, images?: I
   a.findings = [];
   a.reviews = 0;
   a.reviewedAt = '';
+  a.checked = [];
+  a.checkBacks = 0;
+  a.checkNotes = [];
+  a.checkOriginal = new Map();
   a.startNudges = 0;
   deps.ledger.append('user_message', { text: message });
   deps.ledger.append('run_start', { task: message, model: deps.profile.model, base, window: deps.window, mode: 'continue' });
@@ -814,6 +843,60 @@ async function lookVerdict(a: State, verified: boolean): Promise<{ hard: string[
   }
 }
 
+/**
+ * The project's own checks: what fails only with this change, or null when nothing does, they are off, or they have sent
+ * the run back often enough. Each version of the change is judged once. Midway only the type check runs, as it is quick.
+ */
+async function checksBlock(a: State, midway = false): Promise<string | null> {
+  const { deps } = a;
+  if (!deps.checks || deps.chat) return null;
+  const saved = saveTree(deps.root, a.base);
+  const version = (midway ? 'types ' : '') + treeHash(saved);
+  if (!saved.size || a.checked.includes(version)) return null;
+  const budgetMs = Math.min(midway ? CHECKS.midMs : CHECKS.capMs, (a.deadline - Date.now()) / 3);
+  if (budgetMs < 15_000) return null;
+  a.checked.push(version);
+  const t = trials(a);
+  const t0 = Date.now();
+  let r: Awaited<ReturnType<typeof projectChecks>>;
+  try {
+    r = await projectChecks({
+      root: deps.root,
+      base: a.base,
+      aside: [...t.sure, ...t.ask],
+      backup: join(dirname(deps.sessionPath), 'checks-backup'),
+      budgetMs,
+      original: a.checkOriginal,
+      slow: a.checkSlow,
+      typesOnly: midway,
+      run: (cmd, ms) => runShell(pipefail(cmd), deps.root, ms),
+    });
+  } finally {
+    // Test runs leave things behind too: new snapshots, rewritten fixtures.
+    const back = putBack(deps.root, a.base, saved);
+    if (back.length) deps.ledger.append('checks_put_back', { turn: a.turn, files: back });
+  }
+  a.checkNotes = r.notes;
+  const send = r.broken !== null && a.checkBacks < CHECKS.backs;
+  deps.ledger.append('checks', { turn: a.turn, midway, ms: Date.now() - t0, steps: r.steps, notes: r.notes, sent: send, ...(r.broken ? { message: r.broken.slice(0, 3000) } : {}) });
+  if (!send) return null;
+  // A look at unfinished work does not use up one of the times a finish may be refused.
+  if (!midway) a.checkBacks++;
+  a.idle = 0;
+  a.deep = true;
+  return midway ? `CHECKS while you work. ${r.broken}` : `Not finished. ${r.broken}\nThen call finish again.`;
+}
+
+/** The versions a claim can be tested on here: the project's language, as its commands see it. */
+async function versionsHere(root: string): Promise<string[]> {
+  const cmds = [
+    ...(['pyproject.toml', 'setup.py', 'setup.cfg', 'requirements.txt'].some((f) => existsSync(join(root, f))) ? ['python --version'] : []),
+    ...(existsSync(join(root, 'package.json')) ? ['echo "Node $(node --version)"'] : []),
+  ];
+  const outs = await Promise.all(cmds.map((c) => runShell(c, root, 10_000)));
+  return outs.map((o) => o.output.trim()).filter((s) => /^(Python|Node) v?\d+\.\d+\S*$/.test(s));
+}
+
 const REVIEW_TOOLS = [readTool, grepTool, globTool, bashTool];
 
 /**
@@ -827,6 +910,7 @@ async function freshReview(a: State, notes: string[], midway: boolean): Promise<
   const deadline = Date.now() + Math.min(REVIEW.capMs, left * REVIEW.share);
   const lean = deps.lean ?? leanFromEnv(process.env);
   const ctx = makeCtx(deps, deps.asker, deadline);
+  const versions = await versionsHere(deps.root);
   const messages: Message[] = [
     { role: 'system', content: REVIEW_SYSTEM },
     {
@@ -837,6 +921,8 @@ async function freshReview(a: State, notes: string[], midway: boolean): Promise<
         tests: testRuns(a.session.messages),
         before: a.findings,
         midway,
+        checks: a.checkNotes,
+        versions,
       }),
     },
   ];
@@ -931,6 +1017,7 @@ async function reviewBlocks(a: State, midway = false): Promise<string | null> {
   }
   const ok = found !== null;
   found ??= notesVerdict(notes);
+  if (found) found += unseenVersions(found, await versionsHere(deps.root));
   deps.ledger.append('review', { turn: a.turn, n: a.reviews, midway, ms: Date.now() - t0, ok, findings: found, ...(error ? { error } : {}) });
   if (!found) return null;
   a.findings.push(found);
@@ -942,7 +1029,7 @@ async function reviewBlocks(a: State, midway = false): Promise<string | null> {
 /** What the clock calls for between two turns: a reminder that nothing has been built yet, or the first review of a long run. */
 async function clockNotes(a: State): Promise<string | null> {
   const { deps } = a;
-  if (deps.chat || (!deps.review && !deps.startNudge)) return null;
+  if (deps.chat || (!deps.review && !deps.checks && !deps.startNudge)) return null;
   const share = 1 - (a.deadline - Date.now()) / deps.wallMs;
   const touched = () => projectTouched({ root: deps.root, base: a.base, before: a.before, ran: a.ran });
   if (deps.startNudge && a.startNudges < START_AT.length && share >= START_AT[a.startNudges]!) {
@@ -954,15 +1041,18 @@ async function clockNotes(a: State): Promise<string | null> {
       return text;
     }
   }
-  if (deps.review && !a.reviews && share >= REVIEW.clock && touched()) return reviewBlocks(a, true);
-  return null;
+  if (share < REVIEW.clock || !touched()) return null;
+  // Work that has been through a full round of checks is past the point where this helps.
+  const types = a.checked.length ? null : await checksBlock(a, true);
+  const review = deps.review && !a.reviews ? await reviewBlocks(a, true) : null;
+  return [types, review].filter(Boolean).join('\n\n') || null;
 }
 
-/** Everything that may send a run back when it would end done: what the page really does, then the spec audit, then its trial files, then the fresh reviewer. */
+/** Everything that may send a run back when it would end done: what the page really does, then the spec audit, then its trial files, then the project's own checks, then the fresh reviewer. */
 async function endBlocks(a: State): Promise<string | null> {
   const look = await lookBlocks(a);
   const audit = specAuditBlocks(a);
-  return [look, audit].filter(Boolean).join('\n\n') || trialBlocks(a) || reviewBlocks(a);
+  return [look, audit].filter(Boolean).join('\n\n') || trialBlocks(a) || (await checksBlock(a)) || reviewBlocks(a);
 }
 
 export const OUTPUT_CUT = (cap: number, next: number) =>
@@ -1787,7 +1877,7 @@ Fix the code so they pass, then call finish again.`,
   }
   if (a.finishRejected) {
     // Sent back once already, so nothing else holds it; these runs need the second pair of eyes most.
-    const back = await reviewBlocks(a);
+    const back = (await checksBlock(a)) || (await reviewBlocks(a));
     return back ? { done: false, out: back } : { done: true, out: summary };
   }
   if (!a.check) {

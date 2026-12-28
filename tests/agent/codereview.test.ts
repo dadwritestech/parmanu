@@ -2,7 +2,7 @@ import { afterEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type AgentDeps, runAgent } from '../../src/agent/agent';
-import { changeView, notesVerdict, noteText, parseReview, putBack, refuseForReview, reviewFromEnv, saveTree, testRuns } from '../../src/agent/codereview';
+import { changeView, notesVerdict, noteText, parseReview, putBack, refuseForReview, reviewFromEnv, saveTree, testRuns, unseenVersions, reviewRequest, reviewMessage } from '../../src/agent/codereview';
 import { startNudgeFromEnv } from '../../src/agent/startnudge';
 import { HeadlessAsker } from '../../src/ask/asker';
 import { snapshotBaseline } from '../../src/git/git';
@@ -207,5 +207,28 @@ describe('review helpers', () => {
     const call = (id: string, cmd: string): Message => ({ role: 'assistant', content: '', toolCalls: [{ id, name: 'bash', args: { cmd } }] });
     const out = (id: string, content: string): Message => ({ role: 'tool', toolCallId: id, content });
     expect(testRuns([call('1', 'ls'), out('1', 'files'), call('2', 'pytest -q'), out('2', '3 failed')])).toBe('$ pytest -q\n3 failed');
+  });
+});
+
+describe('claims from memory', () => {
+  test('a finding keeps what it assumes, and an empty assumption is left out', () => {
+    expect(noteText({ where: 'a:1', wrong: 'w', seen: 's', fix: 'f', assumes: 'sentinel() takes doc' })).toContain('ASSUMES: sentinel() takes doc');
+    expect(noteText({ where: 'a:1', wrong: 'w', seen: 's', assumes: 'NONE.' })).not.toContain('ASSUMES');
+  });
+
+  test('a Python version that is not installed is pointed out', () => {
+    const fix = 'FIX: pass doc (mirroring Python 3.15\'s `sentinel(name, doc=None)`)';
+    expect(unseenVersions(fix, ['Python 3.13.14'])).toContain('Python 3.15. Only 3.13 is installed');
+    expect(unseenVersions(fix, ['Python 3.15.0'])).toBe('');
+    expect(unseenVersions(fix, ['Node v22.1.0'])).toBe('');
+    expect(unseenVersions('no version', ['Python 3.13.14'])).toBe('');
+  });
+
+  test('the reviewer hears the check results and versions; the builder is told to test claims', () => {
+    const r = reviewRequest({ task: 't', change: 'c', tests: '', before: [], checks: ['`mypy` passes'], versions: ['Python 3.13.14'] });
+    expect(r).toContain('- `mypy` passes');
+    expect(r).toContain('Python 3.13.14');
+    expect(r).toContain('ASSUMES:');
+    expect(reviewMessage('x')).toContain('may be from memory and wrong');
   });
 });
