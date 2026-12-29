@@ -12,7 +12,7 @@ export const CASES = {
   /** A run shorter than this starts without a list. */
   minWallMs: 15 * 60_000,
   max: 16,
-  caseChars: 300,
+  caseChars: 600,
 };
 
 export const CASES_SYSTEM = `You are the tester on a team. Before anyone writes code, you list the cases a request asks for, so that each one gets a test.
