@@ -60,6 +60,8 @@ The numbers on [parmanu.dev/benchmarks](https://parmanu.dev/benchmarks/) come fr
 
 The whole-app benchmarks (Prompt-Vault) are graded by hand, not by `anu eval`. A change to those numbers must include the Prompt-Vault commit, the model file and server settings, each harness's version and settings, the built app folders, and a note per task on what was tried in the browser and what broke.
 
+The [real-project benchmark](https://parmanu.dev/benchmarks/real/) is graded by hand too, against the change each project merged. A change to those numbers must include the project's commit, the task text, the model file, context size and server settings, each harness's version and settings, the resulting diffs, and a note per task on what was compared.
+
 Every benchmark page uses several chart types, like the [polyglot page](https://parmanu.dev/benchmarks/polyglot/). A page with only one kind of chart isn't finished. Each page has at least:
 
 - a headline: the main number with what it is compared against

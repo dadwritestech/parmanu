@@ -105,7 +105,7 @@ These switches are for larger local models changing a project that already has c
 }
 ```
 
-Then give the run enough time, because the reviewer needs some of it: `anu -p --wall-min 60 "<the task>"`. The first two switches matter most. On eight real changes, one attempt each, the lean loop with the short instructions scored 23 of 24 with Qwen3.8 27B and 20 of 24 with Qwen4 35B, against 16 and 15 with the default settings. Give the 35B a large context if you can: with 120k instead of 65k, and the finish rule (`ANU_PROVE=1`) on, two attempts scored 24 and 23. The finish rule sent nothing back in either, so the context is the likelier reason. The reviewer and the start reminder apply to `anu -p` and other single runs, not to the chat.
+Then give the run enough time, because the reviewer needs some of it: `anu -p --wall-min 60 "<the task>"`. The first two switches matter most. On eight real changes, one attempt each, the lean loop with the short instructions scored 23 of 24 with Qwen3.8 27B and 20 of 24 with Qwen4 35B, against 16 and 15 with the default settings. Give the 35B a large context if you can: with 120k instead of 65k, and the finish rule (`ANU_PROVE=1`) on, two attempts scored 24 and 23. The finish rule sent nothing back in either, so the context is the likelier reason. For the setup behind those two scores, use `ANU_LEAN`, `ANU_PROMPT` and `ANU_PROVE` only. Every task and setup is on the [benchmark page](https://parmanu.dev/benchmarks/real/). The reviewer and the start reminder apply to `anu -p` and other single runs, not to the chat.
 
 ## Library index
 
@@ -140,23 +140,13 @@ Set them like any variable: `anu config set env.ANU_LSP_DIAGNOSTICS 1`.
 
 ## The browser
 
-The chat has a `browser` tool that drives a real Chrome, Edge or Chromium: open a page, read its text and elements, click, type, press keys, scroll, take a screenshot (saved under `.anu/shots/`), go back. The browser starts the first time the tool is used, headless, with its own profile in `~/.anu/browser`, and closes when the chat ends. Opening a page asks first in the default permission mode; `Browser(domain:example.com)` allows a site.
+The chat has a `browser` tool that drives a real Chrome, Edge or Chromium: open a page, read its text and elements, click, type, press keys, scroll, take a screenshot (saved under `.anu/shots/`), go back. The browser starts the first time the tool is used, headless, with its own profile in `~/.anu/browser` (so your own browser's logins stay out of reach), and closes when the chat ends. Opening a page asks first in the default permission mode; `Browser(domain:example.com)` allows a site.
 
 | Variable | Meaning |
 |---|---|
 | `ANU_BROWSER_TOOL` | `0` takes the `browser` tool out of the chat |
 | `ANU_BROWSER` | the browser to run, e.g. `C:\Program Files\Google\Chrome\Application\chrome.exe`; by default parmanu looks on `PATH` and in the standard install folders, Chrome first, then Edge, then Chromium |
 | `ANU_BROWSER_VISIBLE` | `1` shows the browser window instead of running it headless |
-
-## Browser
-
-The chat has a `browser` tool: open a page, read its text and numbered links, buttons and fields, click, type, press keys, scroll, take a screenshot, go back. It drives Chrome, Edge or Chromium over the DevTools protocol, started on the first use with its own profile (`<ANU_HOME>/browser`, so your own browser's logins stay out of reach) and closed when the chat closes. It asks before opening a page; `Browser(domain:example.com)` rules allow or deny a site like `WebFetch` ones do.
-
-| Variable | Meaning |
-|---|---|
-| `ANU_BROWSER` | the browser's path, when parmanu does not find one on `PATH` or in the usual install folders |
-| `ANU_BROWSER_VISIBLE` | `1` opens a window instead of running headless |
-| `ANU_BROWSER_TOOL` | `0` takes the `browser` tool out of the chat |
 
 ## The screen
 

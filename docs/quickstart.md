@@ -77,7 +77,8 @@ second on.
 
 ## Without the chat
 
-- `anu -p "<task>"` does one headless run with your settings, prints the answer and exits.
+- `anu -p "<task>"` does one headless run with your settings, prints the answer and exits. With a 27B to 35B model on an
+  existing project, turn on the [recommended switches](settings.md#for-a-27b-to-35b-model-in-an-existing-project) first.
 - `anu ledger [run id]` shows a run's progress log.
 - `anu libindex build|status|clear` manages the library index. The index lists the names your project's libraries
   export (Java, Rust, Go, Python, JavaScript, C++), so the model checks an API before it calls it. parmanu builds the index

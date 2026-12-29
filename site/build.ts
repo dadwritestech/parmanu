@@ -237,6 +237,8 @@ const BENCH_PAGES = [
     desc: "Every parmanu benchmark: small local models and harnesses on the same GPU, with Claude as the reference." },
   { file: "benchmarks.html", path: "benchmarks/polyglot/", title: "Benchmarks: Aider polyglot",
     desc: "parmanu against Claude Code, opencode, pi and aider on the Aider polyglot benchmark, same model, same server, same limits." },
+  { file: "benchmarks-real.html", path: "benchmarks/real/", title: "Benchmarks: real changes in existing projects",
+    desc: "Changes that open-source projects merged, redone by local models with parmanu and pi and checked by hand, against Claude Haiku 5.5." },
   { file: "benchmarks-models.html", path: "benchmarks/models/", title: "Benchmarks: small local models against Claude Haiku",
     desc: "Nine whole apps from one prompt, hand-checked: parmanu, pi and Claude Code on Qwen models from 4B to 35B, against Claude Haiku." },
   { file: "benchmarks-apps.html", path: "benchmarks/apps/", title: "Benchmarks: whole apps at 9B",

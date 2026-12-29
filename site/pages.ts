@@ -136,6 +136,7 @@ export function home(o: { root: string; ledger: string; replay?: string; docs: D
   <p class="pitch">parmanu gets a 9B model to finish real coding tasks. It plans, checks its work after every edit, and asks instead of guessing, on any OpenAI-compatible server such as llama.cpp, LlamaForge or vLLM.</p>
   <div class="cta"><a class="btn primary" href="#install">Install parmanu</a><a class="btn secondary" href="${r}docs/quickstart/">Read the quickstart</a></div>
   <p class="colophon print">On one 16&nbsp;GB card, parmanu and Qwen3.5&nbsp;9B solve <b data-n="41">41 of 45</b> polyglot exercises, where aider solves 8 with the same model, and <b data-n="150">150 of 180</b> it was never tuned on. With the 27B it solves <b data-n="45">45 of 45</b>, the same as Claude Haiku&nbsp;5.5. <a href="${r}benchmarks/polyglot/">Read the benchmark report</a></p>
+  <p class="colophon print">On eight changes that real projects merged, Qwen4&nbsp;35B with parmanu's best settings scores 24 and 23 of 24 in two attempts. Claude Haiku&nbsp;5.5 scores 24. <a href="${r}benchmarks/real/">See every task</a></p>
 </section>
 
 ${o.replay ? `<section class="leaf night">
@@ -168,18 +169,27 @@ ${o.replay ? `<section class="leaf night">
 <section class="leaf split" id="install">
   <div>
     <h2>Install</h2>
-    <p class="sub">parmanu ${esc(o.version)} builds from source with <a href="https://bun.sh">Bun</a> 1.3 or newer. Point it at a server that is already running a model.</p>
+    <p class="sub">parmanu ${esc(o.version)} is one program for Windows, macOS and Linux. Point it at a server that is already running a model.</p>
     <p class="sub">Your first run is the <a href="${r}docs/quickstart/">quickstart</a>. Cloud models work too: see <a href="${r}docs/models-and-providers/">models and providers</a>.</p>
   </div>
   <div class="tabs">
     <div role="tablist" aria-label="Install steps">
-      <button role="tab" id="t-install" aria-controls="p-install" aria-selected="true">Build it</button>
+      <button role="tab" id="t-install" aria-controls="p-install" aria-selected="true">Install</button>
       <button role="tab" id="t-run" aria-controls="p-run" aria-selected="false" tabindex="-1">First run</button>
       <button role="tab" id="t-head" aria-controls="p-head" aria-selected="false" tabindex="-1">Without the chat</button>
+      <button role="tab" id="t-src" aria-controls="p-src" aria-selected="false" tabindex="-1">From source</button>
     </div>
-    <div role="tabpanel" id="p-install" aria-labelledby="t-install"><div class="code"><pre><code>${esc(clone)}bun install
+    <div role="tabpanel" id="p-install" aria-labelledby="t-install"><div class="code"><pre><code>npm i -g parmanu
+
+<span class="c"># without Node, on macOS or Linux</span>
+curl -fsSL https://parmanu.dev/install.sh | sh
+
+<span class="c"># without Node, in PowerShell</span>
+irm https://parmanu.dev/install.ps1 | iex</code></pre></div>
+      <p>One of the three is enough. <code>anu</code> and <code>parmanu</code> both start it.</p></div>
+    <div role="tabpanel" id="p-src" aria-labelledby="t-src" hidden><div class="code"><pre><code>${esc(clone)}bun install
 bun run install-cli   <span class="c"># builds dist/anu and copies it to ~/.local/bin</span></code></pre></div>
-      <p>${o.repo ? "" : "Run these in a parmanu checkout. "}<code>bun link</code> runs it from source instead.</p></div>
+      <p>${o.repo ? "" : "Run these in a parmanu checkout. "}You need <a href="https://bun.sh">Bun</a> 1.3 or newer. <code>bun link</code> runs it from source instead.</p></div>
     <div role="tabpanel" id="p-run" aria-labelledby="t-run" hidden><div class="code"><pre><code>anu config set model qwen3.5-9b-q8-0
 anu config set baseUrl http://localhost:8080/v1
 parmanu</code></pre></div>
@@ -236,7 +246,7 @@ export function models(root: string): string {
   return `<div class="wrap pothi models">
 <section class="leaf title">
 <h1>Models</h1>
-<p class="lede">parmanu is built around a 9B model on one consumer GPU. The harness does the work a bigger model would: it plans, runs the tests itself and refuses an edit its checks do not back up. Every number here is the Aider polyglot dev split, 45 exercises in six languages, graded by the benchmark's own tests.</p>
+<p class="lede">parmanu is built around a 9B model on one consumer GPU. The harness does the work a bigger model would: it plans, runs the tests itself and refuses an edit its checks do not back up. Unless it says otherwise, every number here is the Aider polyglot dev split, 45 exercises in six languages, graded by the benchmark's own tests.</p>
 </section>
 
 <section class="leaf split">
@@ -260,6 +270,7 @@ export function models(root: string): string {
 <section class="leaf">
 <h2>Which one to run</h2>
 <p>Start with Qwen3.5 9B: it is the default in the quickstart, it is fast, and it solves 41 of 45 and 150 of the 180 held-out exercises it was never tuned on. When you want every exercise, run Qwen3.8 27B on the same card: 45 of 45, and 173 of 180 held-out.</p>
+<p>For changes to a project that already exists, use the 27B or Qwen4 35B-A3B with the <a href="${root}docs/settings/#for-a-27b-to-35b-model-in-an-existing-project">recommended switches</a>. On eight changes that real projects merged they scored 23 and 24 of 24 with their best settings, next to Claude Haiku's 24; with the default settings they scored 16 and 15. See <a href="${root}benchmarks/real/">every task</a>.</p>
 <h3>Point parmanu at it</h3>
 <div class="code"><pre><code>anu config set model qwen3.5-9b-q8-0
 anu config set baseUrl http://localhost:8080/v1</code></pre></div>

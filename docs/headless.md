@@ -13,7 +13,13 @@ anu -p --output-format json "..."                          one result object
 anu -p --output-format stream-json "..."                   one JSON line per event, then the result
 ```
 
-Plain `-p` is the agent run it has always been. Any of these flags runs the message on the chat engine instead:
+Plain `-p` is the agent run it has always been. When it ends, trial scripts the model wrote while working are moved out of
+your project into the run's folder; nothing is deleted. A web page that opens from disk is loaded once in a headless browser after each
+edit, and the run does not finish quietly on a page that throws an error. [Settings](settings.md) has the switches for both.
+`--wall-min <minutes>` sets how long it may work. For a 27B to 35B
+model on an existing project, see the [recommended switches](settings.md#for-a-27b-to-35b-model-in-an-existing-project).
+
+Any of these flags runs the message on the chat engine instead:
 
 | Flag | Meaning |
 |---|---|

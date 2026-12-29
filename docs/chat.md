@@ -62,7 +62,7 @@ Set `ANU_STATUS_LINE` to a shell command to replace the right side of the footer
 JSON on stdin and its first line of output is shown:
 
 ```json
-{"version":"0.4.8","cwd":"/repo","model":"qwen","session_id":"…","mode":"default","tokens_in":1200,"tokens_out":300,"cost_usd":0,"context_used":5000,"context_window":32768}
+{"version":"0.5.0","cwd":"/repo","model":"qwen","session_id":"…","mode":"default","tokens_in":1200,"tokens_out":300,"cost_usd":0,"context_used":5000,"context_window":32768}
 ```
 
 It runs again when the state changes, one run at a time, and is stopped after 2 seconds. A failing run keeps the

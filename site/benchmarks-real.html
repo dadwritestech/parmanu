@@ -1,0 +1,518 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>parmanu: real changes in existing projects</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Tiro+Devanagari+Hindi:ital@0;1&family=Yrsa:ital,wght@0,400;0,500;0,600;1,400&family=Red+Hat+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+.viz-root{color-scheme:light;
+  --surface-0:#efe8cf;--surface-1:#efe8cf;--border:#d3c79d;--grid:#e4dbb8;--axis:#b3a67c;
+  --text-primary:#211d18;--text-secondary:#5a5246;--text-muted:#665c4e;
+  --quad:#f2d3cc;--dim:#e4dbb8;--chip:#e4dbb8;--slip:#e4dbb8;--hl:#b52b25;--void:#8f1d16;
+  --parmanu:#c5302a;--cc:#2a78d6;--oc:#1baf7a;--pi:#eda100;--aider:#e87ba4;--qwen:#eda100;--ring:#efe8cf;--ctx:#c9bd92}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])) .viz-root{color-scheme:dark;
+  --surface-0:#1f1b16;--surface-1:#1f1b16;--border:#3d3529;--grid:#2a251e;--axis:#5a5040;
+  --text-primary:#ece3c8;--text-secondary:#c2b89e;--text-muted:#958a74;
+  --quad:#4a231f;--dim:#2a251e;--chip:#2a251e;--slip:#2a251e;--hl:#e0574e;--void:#f28b7d;
+  --parmanu:#e0574e;--cc:#3987e5;--oc:#199e70;--pi:#815c0a;--aider:#be73b8;--qwen:#815c0a;--ring:#1f1b16;--ctx:#4a4134}}
+:root[data-theme="dark"] .viz-root{color-scheme:dark;
+  --surface-0:#1f1b16;--surface-1:#1f1b16;--border:#3d3529;--grid:#2a251e;--axis:#5a5040;
+  --text-primary:#ece3c8;--text-secondary:#c2b89e;--text-muted:#958a74;
+  --quad:#4a231f;--dim:#2a251e;--chip:#2a251e;--slip:#2a251e;--hl:#e0574e;--void:#f28b7d;
+  --parmanu:#e0574e;--cc:#3987e5;--oc:#199e70;--pi:#815c0a;--aider:#be73b8;--qwen:#815c0a;--ring:#1f1b16;--ctx:#4a4134}
+.viz-root,.viz-root *{box-sizing:border-box}
+body{margin:0}
+.viz-root{background:var(--surface-0);color:var(--text-primary);font:16px/1.55 "Yrsa",Georgia,"Times New Roman",serif;font-variant-numeric:oldstyle-nums;min-height:100vh;padding:28px 20px 64px}
+.viz-root .vwrap{max-width:1120px;margin:0 auto}
+.viz-root header{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:24px 48px;align-items:start}
+@media (max-width:860px){.viz-root header{grid-template-columns:1fr}}
+.viz-root .vtop{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:26px}
+.viz-root .mascot{width:40px;height:16px;flex:none}
+.viz-root header h1{font:400 48px/1.08 "Tiro Devanagari Hindi",Georgia,serif;margin:0 0 16px;max-width:16ch;text-wrap:balance}
+.viz-root header p{margin:0;color:var(--text-secondary);max-width:62ch;font-size:18px}
+.viz-root .vbrand{display:flex;align-items:center;gap:10px;font:24px/1 "Tiro Devanagari Hindi",Georgia,serif}
+.viz-root .vmono{font-family:"Red Hat Mono",ui-monospace,Consolas,monospace;font-size:12.5px}
+.viz-root .receipt{position:relative;background:var(--slip);border:1px solid var(--border);border-radius:22px;padding:20px 24px 18px 52px;margin:4px 0 14px}
+.viz-root .receipt::after{content:"";position:absolute;left:20px;top:25px;width:13px;height:13px;border-radius:50%;background:var(--surface-0);box-shadow:inset 0 0 0 2.5px var(--parmanu)}
+.viz-root .bill-head{display:flex;justify-content:space-between;color:var(--text-muted);padding-bottom:10px;border-bottom:1px solid var(--border)}
+.viz-root .bill{list-style:none;margin:0;padding:4px 0 0}
+.viz-root .bill li{display:flex;align-items:baseline;gap:8px;padding:10px 0 0}
+.viz-root .bill .k{color:var(--text-primary)}
+.viz-root .bill .k small{display:block;color:var(--text-muted);font-size:14px}
+.viz-root .bill .lead{flex:1;border-bottom:1.5px dotted var(--axis);transform:translateY(-4px);min-width:16px}
+.viz-root .bill b{font-size:21px;font-weight:600;font-variant-numeric:tabular-nums lining-nums;white-space:nowrap}
+.viz-root .bill li.hl b{color:var(--hl);font:400 26px/1 "Tiro Devanagari Hindi",Georgia,serif}
+.viz-root .bill li.vtot{margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}
+.viz-root .bill-cite{margin-top:16px;color:var(--text-muted);text-align:center}
+.viz-root .receipt.cost{margin:14px 0 18px}
+.viz-root .receipt.cost .bill b{font-size:18px}
+.viz-root .vtheme{background:transparent;border:1px solid var(--border);color:var(--text-secondary);border-radius:999px;padding:6px 10px;cursor:pointer;font:inherit;white-space:nowrap}
+.viz-root nav{display:flex;gap:6px;flex-wrap:wrap;margin:18px 0 6px}
+.viz-root nav a{background:var(--chip);color:var(--text-secondary);text-decoration:none;border-radius:999px;padding:4px 12px;font-size:15px}
+.viz-root nav a:hover{color:var(--text-primary)}
+.viz-root .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:18px 0 8px}
+.viz-root .tile{border:1px solid var(--border);border-radius:18px;padding:14px 16px;background:var(--surface-1)}
+.viz-root .tile .v{font:400 34px/1.2 "Tiro Devanagari Hindi",Georgia,serif;font-variant-numeric:tabular-nums lining-nums}
+.viz-root .tile .l{color:var(--text-secondary);font-size:15px}
+.viz-root .tile .s{color:var(--text-muted);font-size:14px;margin-top:4px}
+.viz-root .tile .mark{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--parmanu);margin-right:6px}
+.viz-root h2.sec{font:400 32px/1.2 "Tiro Devanagari Hindi",Georgia,serif;color:var(--hl);margin:52px 0 6px}
+.viz-root .panel{padding:18px 0;border-top:1px solid var(--border)}
+.viz-root .panel h3{font:400 21px/1.3 "Tiro Devanagari Hindi",Georgia,serif;margin:0 0 2px}
+.viz-root .panel .vsub{color:var(--text-muted);font-size:15px;margin:0 0 10px}
+.viz-root .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 36px}
+.viz-root .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 28px}
+@media (max-width:860px){.viz-root .grid2,.viz-root .grid3{grid-template-columns:1fr}}
+.viz-root .legend{display:flex;gap:6px 16px;flex-wrap:wrap;color:var(--text-primary);font-size:15px;margin:0 0 8px}
+.viz-root .legend span{display:inline-flex;align-items:center;gap:6px}
+.viz-root .legend i{display:inline-block;width:11px;height:11px;border-radius:50%}
+.viz-root .legend i.quad{background:var(--quad);border-radius:2px;width:14px}
+.viz-root .legend i.dot{width:18px;height:0;border-top:3px dotted var(--text-primary);border-radius:0}
+.viz-root .legend i.ln{width:18px;height:3px;border-radius:2px}
+.viz-root svg{display:block;width:100%;height:auto;overflow:visible}
+.viz-root svg text{font-family:inherit}
+.viz-root .chart{position:relative}
+.viz-root .vwm{position:absolute;right:8px;top:6px;font:14px "Tiro Devanagari Hindi",Georgia,serif;color:var(--text-muted);pointer-events:none}
+.viz-root .hit{cursor:pointer;outline:none}
+.viz-root .vnote{color:var(--text-muted);font-size:14px;margin-top:6px}
+.viz-root table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums lining-nums}
+.viz-root th{color:var(--text-secondary);font-weight:600;text-align:left;padding:6px 8px;border-bottom:1px solid var(--border)}
+.viz-root td{padding:7px 8px;border-bottom:1px solid var(--grid)}
+.viz-root td.n,.viz-root td.hc{font-variant-numeric:tabular-nums}
+.viz-root th.n,.viz-root td.n{text-align:right}
+.viz-root tr.me td{font-weight:600}
+.viz-root table.grouped tr.grp th{font:400 22px/1.2 "Tiro Devanagari Hindi",Georgia,serif;color:var(--hl);padding:26px 8px 8px;border-bottom:1px solid var(--border)}
+.viz-root table.grouped tbody:first-of-type tr.grp th{padding-top:14px}
+.viz-root table.grouped tr.grp small{font:14px "Yrsa",Georgia,serif;color:var(--text-muted);margin-left:12px}
+.viz-root table.grouped td:first-child{padding-left:20px}
+.viz-root .sw{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:0}
+.viz-root .tip{position:fixed;pointer-events:none;background:var(--slip);border:1px solid var(--border);color:var(--text-primary);border-radius:10px;padding:8px 10px;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.16);display:none;max-width:300px;z-index:9}
+.viz-root .tip b{display:block;margin-bottom:2px}
+.viz-root .tip span{color:var(--text-secondary);display:block}
+.viz-root footer{color:var(--text-muted);font-size:14px;margin-top:30px;border-top:1px solid var(--border);padding-top:12px}
+.viz-root footer li{margin:3px 0}
+.viz-root .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:18px 28px}
+@media (max-width:860px){.viz-root .grid4{grid-template-columns:1fr 1fr}}
+@media (max-width:560px){.viz-root .grid4{grid-template-columns:1fr}.viz-root .scrollx{overflow-x:auto}.viz-root .scrollx>div{min-width:760px}}
+.viz-root .vcode{font:14px/1.5 "Red Hat Mono",ui-monospace,Consolas,monospace;background:var(--chip);border:1px solid var(--border);border-radius:14px;padding:14px 18px;margin:8px 0;overflow-x:auto}
+</style>
+</head>
+<body>
+<div class="viz-root" id="root">
+<div class="vwrap">
+<header>
+  <div>
+    <!--standalone--><div class="vtop"><span class="vbrand"><svg class="mascot" viewBox="0 0 44 18" aria-hidden="true"><rect x="1" y="1" width="42" height="16" rx="8" fill="none" stroke="var(--text-primary)" stroke-width="2"/><circle cx="12" cy="9" r="3.2" fill="var(--parmanu)"/></svg>parmanu</span><button class="vtheme" id="theme" aria-label="Toggle light or dark theme">◐ Theme</button></div><!--/standalone-->
+    <h1>Real projects, within a point of Haiku.</h1>
+    <p>Eight changes that open-source projects merged in November and December 2026, from tomlkit to marked. Each model got the project as it was before the change, the original report and 30 minutes. Then every result was checked by hand. With its best settings, parmanu and Qwen4 35B scored 24 and 23 out of 24 in two attempts. Claude Haiku 5.5 scored 24. With parmanu's default settings the same model scored 15, so the settings matter as much as the model.</p>
+    <nav aria-label="Sections">
+      <a href="../">All benchmarks</a><a href="#scores">Scores</a><a href="#settings">What changed</a><a href="#tasks">Task by task</a><a href="#time">Time</a><a href="#luck">Luck</a><a href="#harder">Six harder changes</a><a href="#table">All results</a>
+    </nav>
+  </div>
+  <section class="receipt" id="headline" aria-label="Headline numbers">
+    <div class="bill-head vmono"><span>8 real changes, 24 points</span><span>2026-12-29</span></div>
+    <ul class="bill">
+      <li class="hl"><span class="k">parmanu + Qwen4 35B<small>best settings; 23 when repeated</small></span><span class="lead"></span><b>24/24</b></li>
+      <li><span class="k">parmanu + Qwen3.8 27B<small>lean loop, short instructions</small></span><span class="lead"></span><b>23/24</b></li>
+      <li><span class="k">Claude Haiku 5.5<small>the cloud reference</small></span><span class="lead"></span><b>24/24</b></li>
+      <li><span class="k">pi, same two models<small>35B 21; 27B 20, or 23 with a longer reply limit</small></span><span class="lead"></span><b>20–23</b></li>
+      <li><span class="k">parmanu, default settings<small>35B 15, 27B 16: below pi</small></span><span class="lead"></span><b>15–16</b></li>
+      <li class="vtot"><span class="k">API cost per local run<small>runs on your own GPUs</small></span><span class="lead"></span><b>$0.00</b></li>
+    </ul>
+    <div class="bill-cite vmono">3 works · 2 mostly · 1 partly · 0 broken</div>
+  </section>
+</header>
+
+<h2 class="sec" id="scores">The best settings beat pi. The defaults do not.</h2>
+<div class="grid2">
+  <section class="panel">
+    <h3>Qwen4 35B</h3>
+    <p class="vsub">Points out of 24. The dashed line is Claude Haiku 5.5.</p>
+    <div class="chart"><div id="bars35"></div></div>
+  </section>
+  <section class="panel">
+    <h3>Qwen3.8 27B</h3>
+    <p class="vsub">Points out of 24. The dashed line is Claude Haiku 5.5.</p>
+    <div class="chart"><div id="bars27"></div></div>
+  </section>
+</div>
+<p class="vnote">The best settings are off by default, because they were tested only on 27B to 35B models. "Finish rule" is <span class="vmono">ANU_PROVE=1</span>. pi's 23 on the 27B repeats only the marked task, with a reply limit of 32,000 tokens in place of pi's 16,384.</p>
+
+<h2 class="sec" id="settings">Two switches made most of the difference</h2>
+<div class="grid2">
+  <section class="panel">
+    <h3>From default to best, step by step</h3>
+    <p class="vsub">Each line is one model on parmanu; each point is one attempt at all eight tasks.</p>
+    <div class="legend" id="lg-slope"></div>
+    <div class="chart"><div id="slope"></div></div>
+    <p class="vnote">The finish rule never sent anything back in these runs, so it explains none of the last step. For the 35B the larger context is the likeliest reason. The 27B had 120k all along; its drop to 20 is one lost task.</p>
+  </section>
+  <section class="panel">
+    <h3>Where the points went</h3>
+    <p class="vsub">Eight tasks per bar, by how well each change worked.</p>
+    <div class="legend" id="lg-stack"></div>
+    <div class="chart"><div id="stack"></div></div>
+    <p class="vnote">The default loop mostly loses by not finishing or by leaving a job half done. The best settings lose a point here and there.</p>
+  </section>
+</div>
+
+<h2 class="sec" id="tasks">One task trips up most setups</h2>
+<section class="panel">
+  <h3>Every task, every setup</h3>
+  <p class="vsub">Points per task, 0 to 3. Stronger colour means a better result. A small clock marks a run stopped by the 30-minute limit.</p>
+  <div class="scrollx"><div id="heat"></div></div>
+  <p class="vnote">marked asks for the right end of a link in odd text, and for speed on very long input. Only three of these nine local runs got it fully right. sqlglot is a parser change that must leave other dialects alone.</p>
+</section>
+
+<h2 class="sec" id="time">Better scores, not always more time</h2>
+<div class="grid2">
+  <section class="panel">
+    <h3>Score against total time</h3>
+    <p class="vsub">Minutes for all eight tasks. Up and to the left is better.</p>
+    <div class="legend" id="lg-sc"></div>
+    <div class="chart"><div id="scatter"></div></div>
+    <p class="vnote">Haiku's time was not recorded, so it is a line and not a point.</p>
+  </section>
+  <section class="panel">
+    <h3>Lowest and highest time per task, Qwen4 35B</h3>
+    <p class="vsub">Each dot is one run; the grey bar spans the fastest and the slowest.</p>
+    <div class="legend" id="lg-range"></div>
+    <div class="chart"><div id="range"></div></div>
+  </section>
+</div>
+<section class="panel">
+  <h3>Minutes per task, Qwen4 35B</h3>
+  <p class="vsub">One panel per task. The number after each bar is minutes, then points. parmanu's default is quick, often because it stopped too soon.</p>
+  <div class="legend" id="lg-small"></div>
+  <div class="grid4" id="small"></div>
+</section>
+
+<h2 class="sec" id="luck">One attempt is not proof</h2>
+<div class="grid2">
+  <section class="panel">
+    <h3>The same task, tried again</h3>
+    <p class="vsub">The two hardest tasks with the lean loop. Every dot is a separate attempt, in the order they ran.</p>
+    <div class="legend" id="lg-rep"></div>
+    <div class="chart"><div id="repeat"></div></div>
+    <p class="vnote">The 27B scored 3, 2, 0 and 0 on marked. Treat a gap of two or three points between setups as noise. Some settings differ between attempts: see the hover text.</p>
+  </section>
+  <section class="panel">
+    <h3>Two more local models</h3>
+    <p class="vsub">Default parmanu against pi, one attempt each, 65k context for Muse.</p>
+    <div class="chart"><div id="other"></div></div>
+    <p class="vnote">Gemma 4 26B repeated the same tool call over and over in both harnesses. Muse did better on pi than on parmanu's defaults. It was not tried on these eight with the best settings.</p>
+  </section>
+</div>
+
+<h2 class="sec" id="harder">Six harder changes, chosen to give Haiku trouble</h2>
+<div class="grid2">
+  <section class="panel">
+    <h3>Every full attempt, out of 18</h3>
+    <p class="vsub">60 minutes per task. Each dot is one attempt at all six; the grey bar spans lowest to highest.</p>
+    <div class="chart"><div id="strip"></div></div>
+    <p class="vnote">parmanu changed between attempts, so the spread mixes luck with new versions. Haiku ran once. Local totals of 14 and 15 are level with Haiku, not proof of a win.</p>
+  </section>
+  <section class="panel">
+    <h3>Task by task, latest best attempts</h3>
+    <p class="vsub">Points per task, 0 to 3.</p>
+    <div id="heat6"></div>
+    <p class="vnote">Claude Sonnet ran only on the four tasks where Haiku lost points, and got all 12. That gap is still open.</p>
+  </section>
+</div>
+
+<h2 class="sec" id="use">Use the same settings</h2>
+<section class="panel">
+  <h3>For a 27B to 35B model in an existing project</h3>
+  <p class="vsub">Put this in the project's <span class="vmono">.anu/settings.json</span>. These are the settings behind the 35B's 24 and 23. The 27B's 23 came without <span class="vmono">ANU_PROVE</span>. Load the model with 120k context if it fits.</p>
+  <pre class="vcode">{ "env": { "ANU_LEAN": "1", "ANU_PROMPT": "short", "ANU_PROVE": "1" } }</pre>
+  <p class="vnote">For longer jobs there is also a reviewer that reads the finished work with fresh eyes. See <a href="../../docs/settings/#for-a-27b-to-35b-model-in-an-existing-project">the settings guide</a>.</p>
+</section>
+
+<h2 class="sec" id="table">All results</h2>
+<section class="panel">
+  <div class="scrollx"><div id="tbl"></div></div>
+</section>
+<section class="panel">
+  <h3>The fourteen changes</h3>
+  <p class="vsub">Each links to the change the project merged. The models saw the report, never the fix.</p>
+  <div class="scrollx"><div id="tasklist"></div></div>
+</section>
+
+<footer>
+  <ul>
+    <li><b>Scoring.</b> 3 works, 2 mostly works, 1 partly works, 0 broken or no change. A leftover trial file or a missing test costs a point. Each change was graded by hand: the project's own suite, the tests that came with the real fix, and side-by-side runs against the real fix, such as 40,000 random TOML files for tomlkit. The grading was done by Claude, not by an independent person.</li>
+    <li><b>The task.</b> The original report, plus a few lines for behaviour the project's tests expect but the report leaves out. Tests that need the real fix's private helpers were not counted.</li>
+    <li><b>Fairness.</b> pi and parmanu's defaults got the same model, server, tasks and time limit. parmanu's best settings were found on these same eight tasks, so expect less on work it has not seen. pi ran with its normal settings and was not tuned. Haiku ran in Claude Code.</li>
+    <li><b>Context.</b> 27B: 120k in every run. 35B: 65k for pi, for parmanu's defaults and for the first lean run; 120k with the finish rule.</li>
+    <li><b>Hardware.</b> RTX 5080 and RTX 5060 Ti, 16 GB each, with speculative decoding on for the Qwen models. On the RTX 5080 alone, the 35B at 120k writes about 26 tokens a second with part of the model in ordinary memory.</li>
+    <li><b>Models.</b> Qwen4 35B-A3B (UD-Q4_K_XL), Qwen3.8 27B (IQ4), Muse Glimmer 1.5 30B (UD-Q5_K_XL), Gemma 4 26B-A4B. Runs from 24 to 29 December 2026; the last 35B run used the 0.5.0 code.</li>
+  </ul>
+</footer>
+<div class="tip" id="tip" role="tooltip"></div>
+</div>
+</div>
+<script>
+(()=>{
+const TASKS=['tomlkit','sqlglot','starlette','click','hono','cheerio','fastify','marked'];
+/* s: points, t: minutes, o: indexes stopped by the time limit */
+const R=[
+ {id:'haiku',m:'Haiku',h:'cc',name:'Claude Haiku 5.5',s:[3,3,3,3,3,3,3,3]},
+ {id:'35prove',m:'35B',h:'parmanu',best:1,name:'parmanu, lean + finish rule, 120k',short:'lean + finish rule, 120k',s:[3,3,3,3,3,3,3,3],t:[10.6,24.0,5.8,7.7,22.7,17.0,14.2,19.4],tot:121,o:[]},
+ {id:'35050',m:'35B',h:'parmanu',best:1,name:'the same again, 0.5.0 code',short:'same again, 0.5.0',s:[3,2,3,3,3,3,3,3],t:[8.7,26.5,3.4,7.7,19.6,10.6,16.4,19.1],tot:112,o:[]},
+ {id:'35pi',m:'35B',h:'pi',name:'pi',short:'pi',s:[3,3,3,3,3,3,3,0],t:[13.8,31.0,3.5,6.7,19.2,12.0,17.6,31.0],tot:135,o:[1,7]},
+ {id:'35lean',m:'35B',h:'parmanu',best:1,name:'parmanu, lean, 65k',short:'lean, 65k',s:[3,2,3,3,3,3,3,0],t:[5.1,17.0,2.7,14.2,27.5,11.6,13.7,30.0],tot:122,o:[7]},
+ {id:'35def',m:'35B',h:'parmanu',name:'parmanu, default',short:'default',s:[2,1,3,3,0,3,2,1],t:[5.8,10.2,3.7,4.9,21.0,8.4,6.1,16.0],tot:76,o:[]},
+ {id:'27lean',m:'27B',h:'parmanu',best:1,name:'parmanu, lean',short:'lean',s:[2,3,3,3,3,3,3,3],t:[26.6,28.1,5.0,9.9,18.0,8.4,12.1,20.9],tot:129,o:[]},
+ {id:'27pi',m:'27B',h:'pi',name:'pi',short:'pi',s:[2,3,3,3,3,3,3,0],t:[19.0,29.7,3.7,8.6,14.4,12.4,13.3,9.4],tot:111,o:[]},
+ {id:'27prove',m:'27B',h:'parmanu',best:1,name:'parmanu, lean + finish rule',short:'lean + finish rule',s:[2,3,3,3,3,3,3,0],t:[13.9,22.5,4.0,8.8,21.1,9.9,20.0,30.0],tot:130,o:[7]},
+ {id:'27def',m:'27B',h:'parmanu',name:'parmanu, default',short:'default',s:[2,1,3,3,0,3,3,1],t:[15.3,30.0,4.7,14.0,30.9,10.9,11.6,30.7],tot:148,o:[1,4,7]},
+ {id:'mpi',m:'Muse',h:'pi',name:'pi',s:[3,3,3,3,3,3,3,0],t:[14.0,28.2,10.3,7.2,12.6,23.1,22.6,31.0],tot:149,o:[7]},
+ {id:'mdef',m:'Muse',h:'parmanu',name:'parmanu, default',s:[2,2,3,2,3,3,3,0],t:[10.1,30.3,9.7,10.8,15.2,15.9,16.6,30.0],tot:139,o:[1,7]},
+ {id:'gdef',m:'Gemma',h:'parmanu',name:'parmanu, default',s:[0,0,1,0,0,1,1,0],tot:205},
+ {id:'gpi',m:'Gemma',h:'pi',name:'pi',s:[0,0,0,0,0,0,1,0],tot:107},
+];
+const MODEL={'35B':'Qwen4 35B','27B':'Qwen3.8 27B','Muse':'Muse 1.5 30B','Gemma':'Gemma 4 26B','Haiku':'Claude Haiku 5.5'};
+const sum=a=>a.reduce((x,y)=>x+y,0);
+const by=id=>R.find(r=>r.id===id);
+const col=r=>`var(--${r.h})`;
+const fullName=r=>r.m==='Haiku'?r.name:`${MODEL[r.m]}: ${r.name}`;
+const NS='http://www.w3.org/2000/svg';
+function E(tag,a,p){const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e;}
+function T(p,x,y,s,o={}){const t=E('text',{x,y,'font-size':o.size||11,fill:o.fill||'var(--text-muted)','text-anchor':o.anchor||'start','font-weight':o.weight||400},p);t.textContent=s;return t;}
+const tip=document.getElementById('tip');
+function showTip(e,h){tip.innerHTML=h;tip.style.display='block';const x=Math.min(e.clientX+14,innerWidth-310);tip.style.left=x+'px';tip.style.top=(e.clientY+14)+'px';}
+function hideTip(){tip.style.display='none';}
+function hover(node,html){node.addEventListener('mousemove',e=>showTip(e,html));node.addEventListener('mouseleave',hideTip);node.setAttribute('tabindex','0');node.addEventListener('focus',()=>{const r=node.getBoundingClientRect();showTip({clientX:r.right,clientY:r.top},html)});node.addEventListener('blur',hideTip);}
+function mkScale(a){if(a.log){const l0=Math.log10(a.min),l1=Math.log10(a.max);return(v,p0,p1)=>p0+(Math.log10(v)-l0)/(l1-l0)*(p1-p0);}return(v,p0,p1)=>p0+(v-a.min)/(a.max-a.min)*(p1-p0);}
+function legend(id,items){document.getElementById(id).innerHTML=items.map(([cls,style,label])=>`<span><i class="${cls}" style="${style}"></i>${label}</span>`).join('');}
+function median(a){const s=[...a].sort((x,y)=>x-y);const n=s.length;return n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2;}
+function pareto(pts){const s=[...pts].sort((a,b)=>a.x-b.x||b.y-a.y);const out=[];let best=-1;for(const p of s){if(p.y>best){out.push(p);best=p.y;}}return out;}
+function marker(svg,shape,x,y,fill,r=6.5){
+  if(shape==='diamond')return E('path',{d:`M${x},${y-r-1.5}L${x+r+1.5},${y}L${x},${y+r+1.5}L${x-r-1.5},${y}Z`,fill,stroke:'var(--ring)','stroke-width':2},svg);
+  return E('circle',{cx:x,cy:y,r,fill,stroke:'var(--ring)','stroke-width':2},svg);
+}
+
+/* ---------- generic scatter ---------- */
+function scatter(id,o){
+  const W=560,Hh=o.h||400,m={l:46,r:18,t:14,b:46};
+  const svg=E('svg',{viewBox:`0 0 ${W} ${Hh}`,role:'img','aria-label':o.aria});
+  document.getElementById(id).appendChild(svg);
+  const sx=mkScale(o.x),sy=mkScale(o.y);
+  const X=v=>sx(v,m.l,W-m.r),Y=v=>sy(v,Hh-m.b,m.t);
+  if(o.quad){const q=o.quad;
+    E('rect',{x:X(o.x.min),y:Y(o.y.max),width:X(q.x)-X(o.x.min),height:Y(q.y)-Y(o.y.max),fill:'var(--quad)'},svg);
+    E('rect',{x:X(q.x),y:Y(q.y),width:X(o.x.max)-X(q.x),height:Y(o.y.min)-Y(q.y),fill:'var(--dim)'},svg);}
+  for(const t of o.y.ticks){E('line',{x1:m.l,x2:W-m.r,y1:Y(t),y2:Y(t),stroke:'var(--grid)'},svg);T(svg,m.l-8,Y(t)+4,o.y.fmt?o.y.fmt(t):t,{anchor:'end'});}
+  E('line',{x1:m.l,x2:W-m.r,y1:Hh-m.b,y2:Hh-m.b,stroke:'var(--axis)'},svg);
+  for(const t of o.x.ticks){E('line',{x1:X(t),x2:X(t),y1:Hh-m.b,y2:Hh-m.b+4,stroke:'var(--axis)'},svg);T(svg,X(t),Hh-m.b+17,o.x.fmt?o.x.fmt(t):t,{anchor:'middle'});}
+  T(svg,(m.l+W-m.r)/2,Hh-6,o.x.label,{anchor:'middle',fill:'var(--text-secondary)',size:12});
+  const yl=T(svg,0,0,o.y.label,{anchor:'middle',fill:'var(--text-secondary)',size:12});yl.setAttribute('transform',`translate(12 ${(m.t+Hh-m.b)/2}) rotate(-90)`);
+  for(const rf of (o.refs||[])){E('line',{x1:m.l,x2:W-m.r,y1:Y(rf.y),y2:Y(rf.y),stroke:'var(--cc)','stroke-width':1.5,'stroke-dasharray':'5 5'},svg);T(svg,m.l+6,Y(rf.y)+15,rf.label,{anchor:'start',fill:'var(--text-secondary)'});}
+  if(o.pareto&&o.pareto.length>1)E('polyline',{points:o.pareto.map(p=>X(p.x)+','+Y(p.y)).join(' '),fill:'none',stroke:'var(--text-primary)','stroke-width':2.5,'stroke-dasharray':'0.1 6','stroke-linecap':'round'},svg);
+  for(const s of o.series)if(s.line&&s.pts.length>1)E('polyline',{points:s.pts.map(p=>X(p.x)+','+Y(p.y)).join(' '),fill:'none',stroke:`var(--${s.k})`,'stroke-width':2,'stroke-linejoin':'round'},svg);
+  for(const s of o.series)for(const p of s.pts){
+    const cx=X(p.x),cy=Y(p.y);
+    const g=E('g',{class:'hit'},svg);
+    E('circle',{cx,cy,r:14,fill:'transparent'},g);
+    marker(g,p.shape||'circle',cx,cy,`var(--${s.k})`);
+    hover(g,p.tip);
+    if(p.lab){const [dx,dy,anc]=p.lp||[10,4,'start'];
+      T(svg,cx+dx,cy+dy,p.lab,{anchor:anc,fill:p.strong?'var(--text-primary)':'var(--text-secondary)',weight:p.strong?600:400,size:p.strong?12:11});}
+  }
+}
+
+function hbars(id,rows,max,ticks,fmtTick,o={}){
+  const W=560,rowH=34,m={l:190,r:60,t:o.ref!=null?22:6,b:30};const Hh=m.t+rows.length*rowH+m.b;
+  const svg=E('svg',{viewBox:`0 0 ${W} ${Hh}`,role:'img'});document.getElementById(id).appendChild(svg);
+  const X=v=>m.l+v/max*(W-m.l-m.r);
+  for(const t of ticks){E('line',{x1:X(t),x2:X(t),y1:m.t,y2:Hh-m.b,stroke:'var(--grid)'},svg);T(svg,X(t),Hh-m.b+16,fmtTick(t),{anchor:'middle'});}
+  if(o.ref!=null){E('line',{x1:X(o.ref),x2:X(o.ref),y1:m.t-6,y2:Hh-m.b,stroke:'var(--text-primary)','stroke-width':1.5,'stroke-dasharray':'4 4'},svg);T(svg,X(o.ref),m.t-10,o.refLabel,{anchor:'end',fill:'var(--text-secondary)'});}
+  rows.forEach((r,i)=>{const y=m.t+i*rowH+6;const g=E('g',{class:'hit'},svg);
+    E('rect',{x:0,y:y-6,width:W,height:rowH-2,fill:'transparent'},g);
+    E('path',{d:`M${X(0)},${y}H${X(r.x)-4}a4,4 0 0 1 4,4v12a4,4 0 0 1 -4,4H${X(0)}Z`,fill:`var(--${r.k})`},g);
+    T(g,m.l-12,y+15,r.name,{anchor:'end',fill:r.strong?'var(--text-primary)':'var(--text-secondary)',weight:r.strong?600:400,size:12.5});
+    const vt=T(g,X(r.x)+8,y+15,r.val,{fill:'var(--text-primary)',size:12.5,weight:600});if(o.ref!=null){vt.setAttribute('stroke','var(--surface-1)');vt.setAttribute('stroke-width',5);vt.setAttribute('paint-order','stroke');}
+    hover(g,r.tip);});
+}
+const FS=12.5;
+
+/* ---------- ranked bars ---------- */
+// The Haiku line sits at the end of the scale, so the values line up to the right of it.
+const valuesRight=id=>document.querySelectorAll(`#${id} g.hit`).forEach(g=>g.lastElementChild.setAttribute('x',512));
+function ranked(id,m){
+  const rows=R.filter(r=>r.m===m).map(r=>({name:r.short,x:sum(r.s),val:String(sum(r.s)),k:r.h,strong:!!r.best,tip:`<b>${fullName(r)}</b><span>${sum(r.s)} of 24 points</span><span>${r.tot} min for all eight</span>`}));
+  if(m==='27B')rows.splice(1,0,{name:'pi, longer reply limit',x:23,val:'23',k:'pi',tip:'<b>Qwen3.8 27B: pi, longer reply limit</b><span>marked repeated with 32,000 tokens: 3 instead of 0</span><span>the other seven tasks are from the first run</span>'});
+  hbars(id,rows,24,[0,6,12,18,24],t=>t,{ref:24,refLabel:'Haiku 24'});valuesRight(id);
+}
+ranked('bars35','35B');ranked('bars27','27B');
+
+/* ---------- slope ---------- */
+(function(){
+  legend('lg-slope',[['','background:var(--parmanu)','Qwen4 35B'],['','background:var(--parmanu);border-radius:0;transform:rotate(45deg) scale(.85)','Qwen3.8 27B'],['ln','background:var(--cc)','Claude Haiku 5.5: 24']]);
+  const W=560,H=330,m={l:40,r:92,t:22,b:52};const svg=E('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':'Score by settings: 35B 15, 20, 24 then 23; 27B 16, 23, 20'});document.getElementById('slope').appendChild(svg);
+  const X=i=>m.l+40+i*(W-m.l-m.r-40)/2,Y=v=>H-m.b-(v-12)/12*(H-m.t-m.b);
+  for(const t of [12,15,18,21,24]){E('line',{x1:m.l,x2:W-m.r+20,y1:Y(t),y2:Y(t),stroke:'var(--grid)'},svg);T(svg,m.l-8,Y(t)+4,t,{anchor:'end'});}
+  E('line',{x1:m.l,x2:W-m.r+20,y1:Y(24),y2:Y(24),stroke:'var(--cc)','stroke-width':1.5,'stroke-dasharray':'5 5'},svg);
+  [['Default','settings'],['Lean loop,','short instructions'],['+ finish rule,','120k context']].forEach((l,i)=>l.forEach((s,j)=>T(svg,X(i),H-m.b+20+j*15,s,{anchor:'middle',fill:'var(--text-secondary)',size:12})));
+  const L=[{ids:['27def','27lean','27prove'],sh:'diamond',n:'27B',dash:'6 4'},{ids:['35def','35lean','35prove'],sh:'circle',n:'35B'}];
+  for(const l of L){const v=l.ids.map(i=>sum(by(i).s));
+    E('polyline',{points:v.map((y,i)=>X(i)+','+Y(y)).join(' '),fill:'none',stroke:'var(--parmanu)','stroke-width':2,...(l.dash?{'stroke-dasharray':l.dash}:{})},svg);
+    v.forEach((y,i)=>{const g=E('g',{class:'hit'},svg);E('circle',{cx:X(i),cy:Y(y),r:14,fill:'transparent'},g);marker(g,l.sh,X(i),Y(y),'var(--parmanu)');hover(g,`<b>${fullName(by(l.ids[i]))}</b><span>${y} of 24</span>`);
+      const above=l.n==='27B'?i<2:false;if(i<2)T(svg,X(i)+(i?0:-14),Y(y)+(i?(above?-13:23):4),y,{anchor:i?'middle':'end',fill:'var(--text-primary)',weight:600,size:FS});});
+    T(svg,X(2)+16,Y(v[2])+(l.n==='35B'?-2:4),`${l.n}: ${v[2]}`,{fill:'var(--text-primary)',weight:600,size:FS});}
+  const g=E('g',{class:'hit'},svg);E('circle',{cx:X(2),cy:Y(23),r:12,fill:'transparent'},g);E('circle',{cx:X(2),cy:Y(23),r:5.5,fill:'var(--surface-1)',stroke:'var(--parmanu)','stroke-width':2},g);hover(g,`<b>${fullName(by('35050'))}</b><span>23 of 24</span>`);
+  T(svg,X(2)+16,Y(23)+9,'repeat: 23',{fill:'var(--text-secondary)',size:12});
+})();
+
+/* ---------- heat colours, shared by stack and both heatmaps ---------- */
+const STEPS={light:['#ece2c2','#d6b56a','#a87a22','#5f3f06'],dark:['#2a251e','#574022','#976b1f','#d9a24a']};
+const INK={light:['#211d18','#211d18','#fff','#fff'],dark:['#ece3c8','#ece3c8','#fff','#1f1b16']};
+const isDark=()=>{const d=document.documentElement.dataset.theme;return d?d==='dark':matchMedia('(prefers-color-scheme: dark)').matches;};
+const painters=[];function paint(){const k=isDark()?'dark':'light';painters.forEach(f=>f(STEPS[k],INK[k]));}
+new MutationObserver(paint).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',paint);
+
+/* ---------- stacked outcomes ---------- */
+(function(){
+  const names=['broken','partly','mostly','works'];
+  const lg=document.getElementById('lg-stack');lg.innerHTML=[3,2,1,0].map(s=>`<span><i data-s="${s}" style="border-radius:3px;box-shadow:inset 0 0 0 1px var(--axis)"></i>${names[s]} (${s})</span>`).join('');
+  const rows=['35prove','35050','35pi','35lean','35def',null,'27lean','27pi','27prove','27def'];
+  const W=560,rh=27,l=196,r=14;let y=4;const H=rows.reduce((a,x)=>a+(x?rh:12),0)+8;
+  const svg=E('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':'Number of tasks that work, mostly work, partly work or are broken, per setup'});document.getElementById('stack').appendChild(svg);
+  const cells=[];
+  for(const id of rows){if(!id){y+=12;continue;}const q=by(id);
+    T(svg,l-10,y+15,`${q.m} ${q.short}`,{anchor:'end',size:12,fill:q.best?'var(--text-primary)':'var(--text-secondary)',weight:q.best?600:400});
+    let x=l;const u=(W-l-r)/8;
+    for(const s of [3,2,1,0]){const n=q.s.filter(v=>v===s).length;if(!n)continue;
+      const g=E('g',{class:'hit'},svg);const b=E('rect',{x:x,y:y,width:n*u-2,height:rh-7,rx:3,stroke:'var(--axis)','stroke-width':.6},g);
+      const t=T(g,x+(n*u-2)/2,y+14.5,n,{anchor:'middle',size:12,weight:600});cells.push([b,t,s]);
+      hover(g,`<b>${fullName(q)}</b><span>${n} ${names[s]}: ${TASKS.filter((_,i)=>q.s[i]===s).join(', ')}</span>`);x+=n*u;}
+    y+=rh;}
+  painters.push((c,k)=>{cells.forEach(([b,t,s])=>{b.setAttribute('fill',c[s]);t.setAttribute('fill',k[s]);});lg.querySelectorAll('i').forEach(i=>i.style.background=c[i.dataset.s]);});
+})();
+
+/* ---------- heatmaps ---------- */
+function heat(id,cols,rows,o){
+  const W=o.W,l=o.l,top=30,rh=o.rh||30,cw=(W-l-o.r)/cols.length;const H=top+rows.reduce((a,x)=>a+(x?rh:10),0)+4;
+  const svg=E('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':o.aria});document.getElementById(id).appendChild(svg);
+  cols.forEach((c,i)=>T(svg,l+i*cw+cw/2,18,c,{anchor:'middle',fill:'var(--text-secondary)',size:12.5}));T(svg,W-o.r/2,18,'total',{anchor:'middle',fill:'var(--text-secondary)',size:12.5});
+  let y=top;const cells=[];
+  for(const r of rows){if(!r){y+=10;continue;}
+    T(svg,l-12,y+19,r.label,{anchor:'end',fill:r.strong?'var(--text-primary)':'var(--text-secondary)',weight:r.strong?600:400,size:12.5});
+    r.s.forEach((s,i)=>{const g=E('g',{class:'hit'},svg);const b=E('rect',{x:l+i*cw+1,y:y+1,width:cw-2,height:rh-2,rx:4,stroke:'var(--border)','stroke-width':s===null?1:0,...(s===null?{'stroke-dasharray':'3 3',fill:'none'}:{})},g);
+      const late=r.o&&r.o.includes(i);const t=T(g,l+i*cw+cw/2,y+19,s===null?'not run':s+(late?' ◷':''),{anchor:'middle',size:s===null?11:13,weight:s===null?400:600});
+      if(s!==null)cells.push([b,t,s]);
+      hover(g,`<b>${r.label}</b><span>${cols[i]}: ${s===null?'not run':s+' of 3'}</span>${r.t?`<span>${r.t[i]} min${late?', stopped by the limit':''}</span>`:''}`);});
+    T(svg,W-o.r/2,y+19,r.total??sum(r.s),{anchor:'middle',fill:'var(--text-primary)',weight:600,size:14});y+=rh;}
+  painters.push((c,k)=>cells.forEach(([b,t,s])=>{b.setAttribute('fill',c[s]);t.setAttribute('fill',k[s]);}));
+}
+const hr=id=>{const r=by(id);return{label:r.m==='Haiku'?r.name:`${MODEL[r.m]}, ${r.short||r.name.replace('parmanu, ','')}`,s:r.s,t:r.t,o:r.o,strong:!!r.best};};
+heat('heat',TASKS,['haiku',null,'35prove','35050','35pi','35lean','35def',null,'27lean','27pi','27prove','27def'].map(i=>i&&hr(i)),{W:1120,l:250,r:70,aria:'Points per task for each setup'});
+heat('heat6',['attrs','astroid','eslint','svelte','sqlglot','anyio'],[
+  {label:'Claude Haiku 5.5',s:[3,3,2,1,2,2]},{label:'Claude Sonnet',s:[null,null,3,3,3,3],total:'12/12'},null,
+  {label:'35B, reviewer',s:[3,3,3,2,2,2],strong:1},{label:'27B, own checks',s:[3,2,2,2,2,3],strong:1},{label:'Muse 30B, reviewer',s:[2,3,3,3,2,2],strong:1},
+],{W:560,l:132,r:52,rh:34,aria:'Points per harder task for each model'});
+
+/* ---------- scatter ---------- */
+(function(){
+  legend('lg-sc',[['','background:var(--parmanu)','parmanu'],['','background:var(--pi)','pi'],['','background:var(--text-muted)','35B'],['','background:var(--text-muted);border-radius:0;transform:rotate(45deg) scale(.85)','27B']]);
+  const lp={'35prove':[12,-8,'start','24, finish rule'],'35050':[-13,4,'end','23, repeat'],'35pi':[12,4,'start','21'],'35lean':[0,22,'middle','20, lean'],'35def':[12,4,'start','15, default'],'27lean':[13,4,'start','23, lean'],'27pi':[-13,4,'end','20'],'27prove':[13,14,'start','20, finish rule'],'27def':[-13,4,'end','16, default']};
+  const ser=h=>({k:h,pts:R.filter(r=>r.h===h&&lp[r.id]).map(r=>({x:r.tot,y:sum(r.s),shape:r.m==='27B'?'diamond':'circle',lab:lp[r.id][3],lp:lp[r.id],strong:!!r.best,tip:`<b>${fullName(r)}</b><span>${sum(r.s)} of 24</span><span>${r.tot} min for all eight</span>`}))});
+  scatter('scatter',{h:360,aria:'Score against total minutes',x:{min:60,max:180,ticks:[60,90,120,150,180],label:'Total minutes, eight tasks'},y:{min:12,max:25,ticks:[12,15,18,21,24],label:'Points of 24'},refs:[{y:24,label:''}],series:[ser('pi'),ser('parmanu')]});
+  T(document.querySelector('#scatter svg'),54,34,'Haiku 24',{fill:'var(--text-secondary)'});
+})();
+
+/* ---------- range of minutes ---------- */
+const S35=[['35def','default','ring'],['35prove','best','full'],['35pi','pi','full']];
+(function(){
+  legend('lg-range',[['','background:transparent;box-shadow:inset 0 0 0 2.5px var(--parmanu)','parmanu, default'],['','background:var(--parmanu)','parmanu, lean (3 runs)'],['','background:var(--pi)','pi']]);
+  const W=560,rh=36,m={l:84,r:20,t:6,b:42};const H=m.t+8*rh+m.b;const svg=E('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':'Minutes per task across five 35B runs'});document.getElementById('range').appendChild(svg);
+  const X=v=>m.l+v/32*(W-m.l-m.r);
+  for(const t of [0,10,20,30]){E('line',{x1:X(t),x2:X(t),y1:m.t,y2:H-m.b,stroke:'var(--grid)'},svg);T(svg,X(t),H-m.b+17,t,{anchor:'middle'});}
+  T(svg,(m.l+W-m.r)/2,H-6,'Minutes (limit 30)',{anchor:'middle',fill:'var(--text-secondary)',size:12});
+  const ids=['35pi','35def','35lean','35prove','35050'];
+  const order=TASKS.map((t,i)=>[t,i,median(ids.map(d=>by(d).t[i]))]).sort((a,b)=>a[2]-b[2]);
+  order.forEach(([t,i],k)=>{const y=m.t+k*rh+rh/2;const v=ids.map(d=>by(d).t[i]);T(svg,m.l-12,y+4,t,{anchor:'end',fill:'var(--text-primary)',size:FS});
+    E('line',{x1:X(Math.min(...v)),x2:X(Math.max(...v)),y1:y,y2:y,stroke:'var(--ctx)','stroke-width':8,'stroke-linecap':'round'},svg);
+    ids.forEach(d=>{const r=by(d),g=E('g',{class:'hit'},svg);E('circle',{cx:X(r.t[i]),cy:y,r:11,fill:'transparent'},g);
+      if(d==='35def')E('circle',{cx:X(r.t[i]),cy:y,r:5,fill:'var(--surface-1)',stroke:'var(--parmanu)','stroke-width':2.5},g);else marker(g,'circle',X(r.t[i]),y,col(r),6);
+      hover(g,`<b>${t}</b><span>${r.name}</span><span>${r.t[i]} min, ${r.s[i]} of 3</span>`);});});
+})();
+
+/* ---------- small multiples ---------- */
+(function(){
+  legend('lg-small',[['','background:transparent;box-shadow:inset 0 0 0 2.5px var(--parmanu)','parmanu, default'],['','background:var(--parmanu)','parmanu, lean + finish rule, 120k'],['','background:var(--pi)','pi']]);
+  TASKS.forEach((t,i)=>{const d=document.createElement('div');document.getElementById('small').appendChild(d);
+    const W=260,H=104;const svg=E('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':`${t}: minutes per setup`},d);T(svg,0,14,t,{size:14,weight:600,fill:'var(--text-primary)'});
+    E('line',{x1:52,x2:52,y1:24,y2:98,stroke:'var(--axis)'},svg);
+    S35.forEach(([id,n,st],k)=>{const r=by(id),y=26+k*24,w=Math.max(5,r.t[i]/31*(W-52-68));const g=E('g',{class:'hit'},svg);E('rect',{x:0,y:y,width:W,height:22,fill:'transparent'},g);
+      T(g,46,y+14,n,{anchor:'end',size:12,fill:'var(--text-secondary)'});
+      const ring=st==='ring',a=ring?1.2:0;E('path',{d:`M53,${y+3+a}h${w-4-a}a4,4 0 0 1 4,4v${8-2*a}a4,4 0 0 1 -4,4h${-(w-4-a)}z`,fill:ring?'var(--surface-1)':col(r),...(ring?{stroke:'var(--parmanu)','stroke-width':2}:{})},g);
+      T(g,53+w+7,y+14,`${Math.round(r.t[i])} min · ${r.s[i]}`,{size:12,fill:'var(--text-primary)',weight:r.s[i]===3?600:400});
+      hover(g,`<b>${t}, ${r.name}</b><span>${r.t[i]} min${r.o.includes(i)?', stopped by the limit':''}</span><span>${r.s[i]} of 3 points</span>`);});});
+})();
+
+/* ---------- repeats ---------- */
+(function(){
+  legend('lg-rep',[['','background:var(--parmanu)','finished in time'],['','background:transparent;box-shadow:inset 0 0 0 2.5px var(--parmanu)','stopped by the limit']]);
+  const G=[
+   ['35B','sqlglot',[[2,'65k context'],[3,'120k'],[3,'120k'],[3,'120k, finish rule'],[2,'120k, finish rule, 0.5.0']]],
+   ['35B','marked',[[0,'65k context',1],[3,'120k'],[3,'120k'],[3,'120k, finish rule'],[3,'120k, finish rule, 0.5.0']]],
+   ['27B','sqlglot',[[3,'120k'],[3,'120k, finish rule']]],
+   ['27B','marked',[[3,'120k'],[2,'120k'],[0,'120k',1],[0,'120k, finish rule',1]]],
+  ];
+  const W=560,H=280,m={l:58,t:18,b:48};const svg=E('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':'Scores of repeated attempts'});document.getElementById('repeat').appendChild(svg);
+  const Y=v=>H-m.b-v/3*(H-m.t-m.b);['broken 0','partly 1','mostly 2','works 3'].forEach((n,v)=>{E('line',{x1:m.l,x2:W-6,y1:Y(v),y2:Y(v),stroke:'var(--grid)'},svg);T(svg,m.l-8,Y(v)+4,n,{anchor:'end'});});
+  const gw=(W-m.l-6)/4;
+  G.forEach(([md,t,a],i)=>{const cx=m.l+gw*i+gw/2,dx=20;
+    if(i)E('line',{x1:m.l+gw*i,x2:m.l+gw*i,y1:m.t,y2:H-m.b,stroke:'var(--grid)'},svg);
+    T(svg,cx,H-m.b+22,t,{anchor:'middle',fill:'var(--text-primary)',size:FS});T(svg,cx,H-m.b+38,md,{anchor:'middle',fill:'var(--text-secondary)',size:12});
+    const x=j=>cx+(j-(a.length-1)/2)*dx;
+    E('polyline',{points:a.map((p,j)=>x(j)+','+Y(p[0])).join(' '),fill:'none',stroke:'var(--ctx)','stroke-width':2},svg);
+    a.forEach((p,j)=>{const g=E('g',{class:'hit'},svg);E('circle',{cx:x(j),cy:Y(p[0]),r:11,fill:'transparent'},g);
+      if(p[2])E('circle',{cx:x(j),cy:Y(p[0]),r:5.5,fill:'var(--surface-1)',stroke:'var(--parmanu)','stroke-width':2.5},g);else marker(g,'circle',x(j),Y(p[0]),'var(--parmanu)',6.5);
+      hover(g,`<b>${MODEL[md]}, ${t}, attempt ${j+1}</b><span>${p[0]} of 3${p[2]?', stopped by the limit':''}</span><span>lean, ${p[1]}</span>`);});});
+})();
+
+/* ---------- other models ---------- */
+hbars('other',['mpi','mdef','gdef','gpi'].map(i=>{const r=by(i);return{name:`${MODEL[r.m]}, ${r.h==='pi'?'pi':'parmanu'}`,x:sum(r.s),val:String(sum(r.s)),k:r.h,tip:`<b>${fullName(r)}</b><span>${sum(r.s)} of 24 points</span><span>${r.tot} min for all eight</span>`};}),24,[0,6,12,18,24],t=>t,{ref:24,refLabel:'Haiku 24'});
+
+valuesRight('other');
+
+/* ---------- harder six: strip ---------- */
+const HARD={'35B':[[11,'lean, with the old 150-step limit'],[14,'four tasks rerun without that limit'],[15,'fresh reviewer'],[15,'fresh reviewer, repeat'],[14,'own checks'],[13,'case list']],
+ '27B':[[11,'lean, medium thinking'],[12,'indentation fix'],[12,'fresh reviewer'],[11,'fresh reviewer, second version'],[14,'own checks']],'Muse':[[15,'fresh reviewer']]};
+(function(){
+  const W=560,rh=70,m={l:104,r:24,t:26,b:42},H=m.t+3*rh+m.b;const svg=E('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':'Totals out of 18: 35B 11 to 15, 27B 11 to 14, Muse 15, Haiku 13'});document.getElementById('strip').appendChild(svg);
+  const X=v=>m.l+(v-9)/9*(W-m.l-m.r);
+  for(let t=9;t<=18;t+=3){E('line',{x1:X(t),x2:X(t),y1:m.t,y2:H-m.b,stroke:'var(--grid)'},svg);T(svg,X(t),H-m.b+17,t,{anchor:'middle'});}
+  T(svg,(m.l+W-m.r)/2,H-6,'Points of 18 (axis starts at 9)',{anchor:'middle',fill:'var(--text-secondary)',size:12});
+  E('line',{x1:X(13),x2:X(13),y1:m.t-6,y2:H-m.b,stroke:'var(--cc)','stroke-width':1.5,'stroke-dasharray':'5 5'},svg);T(svg,X(13),m.t-12,'Haiku 13',{anchor:'middle',fill:'var(--text-secondary)'});
+  Object.entries(HARD).forEach(([k,a],i)=>{const y=m.t+i*rh+rh/2;const v=a.map(p=>p[0]);T(svg,m.l-14,y+4,MODEL[k],{anchor:'end',fill:'var(--text-primary)',size:FS});
+    if(a.length>1)E('line',{x1:X(Math.min(...v)),x2:X(Math.max(...v)),y1:y,y2:y,stroke:'var(--ctx)','stroke-width':8,'stroke-linecap':'round'},svg);
+    a.forEach((p,j)=>{const same=a.map((q,n)=>[q,n]).filter(([q])=>q[0]===p[0]),n=same.length,at=same.findIndex(([,z])=>z===j);const cy=y+(at-(n-1)/2)*17;
+      const g=E('g',{class:'hit'},svg);E('circle',{cx:X(p[0]),cy,r:9,fill:'transparent'},g);marker(g,'circle',X(p[0]),cy,'var(--parmanu)',6.5);hover(g,`<b>${MODEL[k]}: ${p[0]} of 18</b><span>${p[1]}</span>`);});});
+})();
+
+/* ---------- tables ---------- */
+(function(){
+  const G=[['35B','Qwen4 35B-A3B','two 16 GB cards'],['27B','Qwen3.8 27B','two 16 GB cards, 120k context'],['Muse','Muse Glimmer 1.5 30B','65k context'],['Gemma','Gemma 4 26B-A4B','thinking off'],['Haiku','Claude Haiku 5.5','cloud reference, paid API']];
+  let h=`<table class="grouped"><thead><tr><th>Setup</th>${TASKS.map(t=>`<th class="n">${t}</th>`).join('')}<th class="n">Points / 24</th><th class="n">Total min</th></tr></thead>`;
+  for(const [m,n,note] of G){h+=`<tbody><tr class="grp"><th colspan="11">${n}<small>${note}</small></th></tr>`;
+    for(const r of R.filter(r=>r.m===m).sort((a,b)=>sum(b.s)-sum(a.s)))h+=`<tr class="${r.best?'me':''}"><td><span class="sw" style="background:${col(r)}"></span>${r.name}</td>${r.s.map(s=>`<td class="n">${s}</td>`).join('')}<td class="n">${sum(r.s)}</td><td class="n">${r.tot??'not recorded'}</td></tr>`;h+='</tbody>';}
+  document.getElementById('tbl').innerHTML=h+'</table>';
+  const P=[['python-poetry/tomlkit',717,'Read a table header that comes out of order after dotted keys','Python'],['tobymao/sqlglot',9688,'Parse several columns in one Snowflake ALTER TABLE','Python'],['Kludex/starlette',3544,'Add URL.append_query_params()','Python'],['pallets/click',3902,'Stop help pages breaking an option at its hyphen','Python'],['honojs/hono',5801,'Update the right place after memo components are reordered','TypeScript'],['cheeriojs/cheerio',5878,'Let html() take a function','TypeScript'],['fastify/fastify',7139,'Answer HEAD when the GET handler returns a web Response','JavaScript'],['markedjs/marked',4323,'End links in the right place when they contain parentheses','TypeScript']];
+  const Q=[['python-attrs/attrs',1682,'Add attrs.KW_ONLY','Python'],['pylint-dev/astroid',3387,'Narrow inferred values after a guard','Python'],['eslint/eslint',21448,'Keep the cache apart for --quiet and --no-inline-config','JavaScript'],['sveltejs/svelte',19945,'Read private state of an outer class correctly','JavaScript'],['tobymao/sqlglot',9545,'Keep track of null values across outer joins','Python'],['agronholm/anyio',1343,'Call into another event loop with async','Python']];
+  const row=([p,n,d,l])=>`<tr><td><a href="https://github.com/${p}/pull/${n}">${p} ${n}</a></td><td>${d}</td><td>${l}</td></tr>`;
+  document.getElementById('tasklist').innerHTML=`<table class="grouped"><thead><tr><th>Change</th><th>What it asks for</th><th>Language</th></tr></thead><tbody><tr class="grp"><th colspan="3">The eight<small>30 minutes each</small></th></tr>${P.map(row).join('')}</tbody><tbody><tr class="grp"><th colspan="3">The harder six<small>60 minutes each</small></th></tr>${Q.map(row).join('')}</tbody></table>`;
+})();
+paint();
+
+const themeBtn=document.getElementById('theme');
+if(themeBtn)themeBtn.onclick=()=>{document.documentElement.dataset.theme=isDark()?'light':'dark';};
+})();
+</script>
+</body>
+</html>
