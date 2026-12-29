@@ -128,6 +128,11 @@ export interface AgentDeps {
    */
   review?: boolean;
   /**
+   * The case list (cases.ts): before the work starts, list the cases the request names for the builder and the reviewer.
+   * Needs `review`. Undefined is off; set from ANU_CASES (off).
+   */
+  caseList?: boolean;
+  /**
    * The project's own checks (checks.ts): before the run may end done, run the project's type check and whole test
    * command, and send the model back for what fails only with its change. Undefined is off; set from ANU_CHECKS (off).
    */
@@ -922,7 +927,7 @@ async function versionsHere(root: string): Promise<string[]> {
 /** The cases the request names, from a conversation that sees nothing else. The run goes on without them if this fails. */
 async function listCases(a: State): Promise<string[]> {
   const { deps } = a;
-  if (!deps.review || deps.chat || deps.wallMs < CASES.minWallMs) return [];
+  if (!deps.caseList || !deps.review || deps.chat || deps.wallMs < CASES.minWallMs) return [];
   const t0 = Date.now();
   const deadline = t0 + CASES.capMs;
   const lean = deps.lean ?? leanFromEnv(process.env);

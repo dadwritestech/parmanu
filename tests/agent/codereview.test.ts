@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type AgentDeps, runAgent } from '../../src/agent/agent';
 import { changeView, notesVerdict, noteText, parseReview, putBack, refuseForReview, reviewFromEnv, saveTree, testRuns, unseenVersions, reviewRequest, reviewMessage } from '../../src/agent/codereview';
-import { CASES, casesNote, parseCases, untested } from '../../src/agent/cases';
+import { CASES, casesFromEnv, casesNote, parseCases, untested } from '../../src/agent/cases';
 import { startNudgeFromEnv } from '../../src/agent/startnudge';
 import { HeadlessAsker } from '../../src/ask/asker';
 import { snapshotBaseline } from '../../src/git/git';
@@ -249,10 +249,11 @@ describe('the cases the request names', () => {
   const LIST = 'CASES\n1. add(1, 2) -> 3\n2. add(-1, "2") -> error';
   const marked = (two: string, problems = 'NO PROBLEMS') => `REQUIREMENTS\n- add adds: MET, ran it\nCASES\n1. TEST math.test.js adds\n2. ${two}\nPROBLEMS\n${problems}`;
   const NO = marked('NO TEST, it printed 12');
+  const ON = { caseList: true };
   const edit: Step = ['edit', { path: 'math.js', old: 'return a + b;', new: 'return a + b; // sum' }];
 
   test('are listed before any code, by someone who sees only the request, and reach the builder and the reviewer', async () => {
-    const r = await run([FIX, DONE], [marked('TEST math.test.js refuses text')], {}, undefined, [['read', { path: 'math.js' }], LIST]);
+    const r = await run([FIX, DONE], [marked('TEST math.test.js refuses text')], ON, undefined, [['read', { path: 'math.js' }], LIST]);
     expect(r.m.lister[0].tools!.map((t) => t.name).sort()).toEqual(['glob', 'grep', 'read']);
     expect(has(r.m.lister[0], 'document it') && has(r.m.lister[1], 'return a - b;')).toBe(true);
     expect(r.m.builder[0].messages).toHaveLength(2);
@@ -261,7 +262,7 @@ describe('the cases the request names', () => {
     expect([r.m.reviewer.length, r.res.status]).toEqual([1, 'done']);
   });
   test('one without a test sends the builder back even when the reviewer found no problem', async () => {
-    const r = await run([FIX, DONE, edit, DONE], [NO, marked('TEST math.test.js refuses text')], {}, undefined, [LIST]);
+    const r = await run([FIX, DONE, edit, DONE], [NO, marked('TEST math.test.js refuses text')], ON, undefined, [LIST]);
     const back = r.m.builder[2].messages.at(-1)!.content;
     expect(back).toContain('CASES WITHOUT A TEST\n- add(-1, "2") -> error\n  Reviewer: it printed 12');
     expect(back).not.toContain('add(1, 2) -> 3');
@@ -269,16 +270,21 @@ describe('the cases the request names', () => {
   });
   test('a list that fails, never comes or is empty does not stop the run', async () => {
     for (const list of [[new InfraError('LLM request failed: 500')], ['no idea'], [['read', { path: 'math.js' }]], ['CASES\nNONE']] as Step[][]) {
-      const r = await run([FIX, DONE], [CLEAN], {}, undefined, list);
+      const r = await run([FIX, DONE], [CLEAN], ON, undefined, list);
       expect(r.res.status).toBe('done');
       expect(has(r.m.builder[0], '# Cases to test')).toBe(false);
       expect(has(r.m.reviewer[0], '# Cases the request names') || has(r.m.reviewer[0], 'NO TEST')).toBe(false);
       expect(r.m.lister.length).toBeLessThanOrEqual(CASES.turns + 2);
     }
   });
+  test('off by default, also with the reviewer on', async () => {
+    const r = await run([FIX, DONE], [CLEAN], {}, undefined, [LIST]);
+    expect([r.m.lister.length, r.m.reviewer.length, r.res.status]).toEqual([0, 1, 'done']);
+    expect([casesFromEnv({}), casesFromEnv({ ANU_REVIEW: '1' }), casesFromEnv({ ANU_CASES: '1' })]).toEqual([false, false, true]);
+  });
   test('not asked for without the reviewer, or in a short run', async () => {
-    expect((await run([FIX, DONE], [], { review: false }, undefined, [LIST])).m.lister).toHaveLength(0);
-    expect((await run([FIX, DONE], [CLEAN], { wallMs: 14 * 60_000 }, undefined, [LIST])).m.lister).toHaveLength(0);
+    expect((await run([FIX, DONE], [], { ...ON, review: false }, undefined, [LIST])).m.lister).toHaveLength(0);
+    expect((await run([FIX, DONE], [CLEAN], { ...ON, wallMs: 14 * 60_000 }, undefined, [LIST])).m.lister).toHaveLength(0);
   });
   test('parseCases', () => {
     expect(parseCases('<think>CASES\n1. no</think>**CASES**\n1. a -> b\n2) **c** -> d')).toEqual(['a -> b', 'c** -> d']);

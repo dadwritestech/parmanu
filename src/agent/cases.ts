@@ -3,6 +3,9 @@
  * 35B once built a feature that had to work between two libraries "in both directions" and tested it inside one. The
  * fresh reviewer saw that, but at minute 42 of 60: the builder ran out of time. So the list comes first, the builder
  * works to it, and the reviewer goes through the same list at the end.
+ *
+ * Opt-in: over six real tasks the 35B did no better with it (13 of 18 against 14, one attempt each). It covered both
+ * directions at last, but on another task the model built only for the examples on the list, not for the whole rule.
  */
 export const CASES = {
   turns: 6,
@@ -14,6 +17,9 @@ export const CASES = {
   max: 16,
   caseChars: 600,
 };
+
+/** ANU_CASES=1 turns the list on, together with ANU_REVIEW=1. */
+export const casesFromEnv = (env: Record<string, string | undefined>): boolean => env.ANU_CASES === '1';
 
 export const CASES_SYSTEM = `You are the tester on a team. Before anyone writes code, you list the cases a request asks for, so that each one gets a test.
 You can read files and search. You do not write code or change anything.`;

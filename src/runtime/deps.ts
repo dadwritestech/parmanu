@@ -4,6 +4,7 @@ import { callSiteFromEnv } from '../agent/callsite';
 import { designFromEnv } from '../agent/design';
 import { hangFromEnv } from '../agent/hang';
 import { tidyFromEnv } from '../agent/trial';
+import { casesFromEnv } from '../agent/cases';
 import { checksFromEnv } from '../agent/checks';
 import { reviewFromEnv } from '../agent/codereview';
 import { startNudgeFromEnv } from '../agent/startnudge';
@@ -81,6 +82,8 @@ export async function buildAgentDeps(s: AgentSetup): Promise<{ deps: AgentDeps; 
     checks: checksFromEnv(env),
     // A fresh conversation checks the finished work against the request; ANU_REVIEW=1 turns it on.
     review: reviewFromEnv(env),
+    // The cases the request names are listed before the work starts; ANU_CASES=1 turns it on, with ANU_REVIEW=1.
+    caseList: casesFromEnv(env),
     // A reminder when time has gone and no project file has changed; ANU_START=1 turns it on.
     startNudge: startNudgeFromEnv(env),
     // A run that built a web page has it opened and used in a real browser before it may end; ANU_LOOK=1 turns it on.
