@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join } from 'node:path';
 import { changedFiles, fileAtRef, git, revertFiles } from '../git/git';
 import type { Message, ToolSchema } from '../llm/types';
+import { CASES_FORM, casesForReview, untested, untestedMessage } from './cases';
 
 /**
  * The fresh reviewer: where a run would end done, a second conversation with no history checks the work against every
@@ -121,11 +122,13 @@ export interface ReviewAsk {
   checks?: string[];
   /** Language versions installed here. */
   versions?: string[];
+  /** The cases listed from the request before the work began. */
+  cases?: string[];
 }
 
-const FORMAT = `REQUIREMENTS
+const format = (cases: boolean) => `REQUIREMENTS
 - <the requirement, short>: MET or NOT MET, <what shows it: a command and its result, or file:line>
-PROBLEMS
+${cases ? CASES_FORM : ''}PROBLEMS
 1. WHERE: <file:line>
    WRONG: <what happens, and what the request says should happen>
    SEEN: <the command you ran and what it printed, or the code that shows it>
@@ -136,6 +139,7 @@ If you found no problem, write NO PROBLEMS under PROBLEMS.`;
 
 export function reviewRequest(v: ReviewAsk): string {
   const parts = [`# The request\n${cut(v.task, REVIEW.taskChars)}`, `# The change\n${v.change}`];
+  if (v.cases?.length) parts.push(casesForReview(v.cases));
   if (v.tests) parts.push(`# The author's last test runs (the code may have changed since)\n${v.tests}`);
   if (v.checks?.length) parts.push(`# The project's own checks, just run on this code\nDo not run these again as a whole.\n${v.checks.map((c) => `- ${c}`).join('\n')}`);
   if (v.versions?.length) parts.push(`# Installed here\n${v.versions.join('\n')}\nNothing about any other version can be shown here.`);
@@ -154,17 +158,25 @@ Call note_problem for each problem as soon as you have shown it; your time is sh
 Report only what is really wrong and what you can show. Leave out style, naming and nice-to-haves. A test that also fails without this change is not a problem.
 When done, answer without calling a tool, in exactly this form, with every problem that still stands, your notes included, at most 8, worst first:
 
-${FORMAT}`);
+${format(Boolean(v.cases?.length))}`);
   return parts.join('\n\n');
 }
 
-export const ANSWER_NOW = (why: string) => `${why} Give your review now from what you have seen, without calling a tool, in this form:\n\n${FORMAT}`;
+export const ANSWER_NOW = (why: string, cases = false) => `${why} Give your review now from what you have seen, without calling a tool, in this form:\n\n${format(cases)}`;
 
 export type Verdict = { kind: 'clean' } | { kind: 'problems'; text: string } | { kind: 'unusable' };
 
-/** Reads the reviewer's answer. A requirement marked NOT MET counts as a problem even when the list leaves it out. */
-export function parseReview(raw: string): Verdict {
+/** Reads the reviewer's answer. A case marked NO TEST is sent back whatever else the answer says. */
+export function parseReview(raw: string, cases: string[] = []): Verdict {
   const text = raw.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').replace(/\r\n/g, '\n');
+  const v = verdictOf(text);
+  const missing = untestedMessage(untested(text, cases));
+  if (!missing) return v;
+  return { kind: 'problems', text: v.kind === 'problems' ? `${v.text}\n\n${missing}` : missing };
+}
+
+/** The verdict without the cases. A requirement marked NOT MET counts as a problem even when the list leaves it out. */
+function verdictOf(text: string): Verdict {
   const head = [...text.matchAll(/^[ \t#*]*PROBLEMS\b[ \t*:]*/gm)].at(-1);
   const list = head ? text.slice(head.index + head[0].length).trim() : '';
   const unmet = (head ? text.slice(0, head.index) : text).split('\n').filter((l) => /^\s*[-*]/.test(l) && /\bNOT MET\b/.test(l));

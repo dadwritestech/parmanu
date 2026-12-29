@@ -3,6 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type AgentDeps, runAgent } from '../../src/agent/agent';
 import { changeView, notesVerdict, noteText, parseReview, putBack, refuseForReview, reviewFromEnv, saveTree, testRuns, unseenVersions, reviewRequest, reviewMessage } from '../../src/agent/codereview';
+import { CASES, casesNote, parseCases, untested } from '../../src/agent/cases';
 import { startNudgeFromEnv } from '../../src/agent/startnudge';
 import { HeadlessAsker } from '../../src/ask/asker';
 import { snapshotBaseline } from '../../src/git/git';
@@ -22,10 +23,20 @@ const BAD = 'REQUIREMENTS\n- docs: NOT MET\nPROBLEMS\n1. WHERE: math.js:1\n   WR
 class Two implements LLM {
   builder: ChatRequest[] = [];
   reviewer: ChatRequest[] = [];
+  lister: ChatRequest[] = [];
+  /** What the case lister answers; the last one is repeated. */
+  list: Step[] = ['CASES\nNONE'];
   /** Runs before each builder reply, with its number from 1. */
   onBuild: (n: number) => void = () => {};
   constructor(private build: Step[], private review: Step[]) {}
   async chat(req: ChatRequest): Promise<ChatResult> {
+    if (req.messages[0].content.includes('you list the cases')) {
+      this.lister.push(structuredClone(req));
+      const s = this.list.length > 1 ? this.list.shift()! : this.list[0];
+      if (s instanceof Error) throw s;
+      const base = { parseFailures: 0, usage: { prompt: 0, completion: 5 } };
+      return typeof s === 'string' ? { ...base, content: s, toolCalls: [] } : { ...base, content: '', toolCalls: [{ id: `l${this.lister.length}`, name: s[0], args: s[1] }] };
+    }
     const mine = req.messages[0].content.includes('reviewing a change');
     (mine ? this.reviewer : this.builder).push(structuredClone(req));
     if (!mine) this.onBuild(this.builder.length);
@@ -38,12 +49,13 @@ class Two implements LLM {
   }
 }
 
-async function run(build: Step[], review: Step[], more: Partial<AgentDeps> = {}, onBuild?: (n: number) => void) {
+async function run(build: Step[], review: Step[], more: Partial<AgentDeps> = {}, onBuild?: (n: number) => void, list?: Step[]) {
   const root = makeRepo(fixtureFiles('js-add'));
   const dir = join(root, '.anu', 'runs', 'r1');
   const ledger = new Ledger(join(dir, 'ledger.jsonl'));
   const m = new Two(build, review);
   if (onBuild) m.onBuild = onBuild;
+  if (list) m.list = list;
   const res = await runAgent(
     { root, llm: m, profile: profileFor('fake'), asker: new HeadlessAsker(), ledger, wallMs: 3_600_000, includeGlobal: false, window: 32768, sessionPath: join(dir, 'session.jsonl'), design: null, review: true, ...more },
     'add() must add, and document it',
@@ -230,5 +242,60 @@ describe('claims from memory', () => {
     expect(r).toContain('Python 3.13.14');
     expect(r).toContain('ASSUMES:');
     expect(reviewMessage('x')).toContain('may be from memory and wrong');
+  });
+});
+
+describe('the cases the request names', () => {
+  const LIST = 'CASES\n1. add(1, 2) -> 3\n2. add(-1, "2") -> error';
+  const marked = (two: string, problems = 'NO PROBLEMS') => `REQUIREMENTS\n- add adds: MET, ran it\nCASES\n1. TEST math.test.js adds\n2. ${two}\nPROBLEMS\n${problems}`;
+  const NO = marked('NO TEST, it printed 12');
+  const edit: Step = ['edit', { path: 'math.js', old: 'return a + b;', new: 'return a + b; // sum' }];
+
+  test('are listed before any code, by someone who sees only the request, and reach the builder and the reviewer', async () => {
+    const r = await run([FIX, DONE], [marked('TEST math.test.js refuses text')], {}, undefined, [['read', { path: 'math.js' }], LIST]);
+    expect(r.m.lister[0].tools!.map((t) => t.name).sort()).toEqual(['glob', 'grep', 'read']);
+    expect(has(r.m.lister[0], 'document it') && has(r.m.lister[1], 'return a - b;')).toBe(true);
+    expect(r.m.builder[0].messages).toHaveLength(2);
+    expect(r.m.builder[0].messages[1].content).toContain('2. add(-1, "2") -> error');
+    expect(has(r.m.reviewer[0], '2. add(-1, "2") -> error')).toBe(true);
+    expect([r.m.reviewer.length, r.res.status]).toEqual([1, 'done']);
+  });
+  test('one without a test sends the builder back even when the reviewer found no problem', async () => {
+    const r = await run([FIX, DONE, edit, DONE], [NO, marked('TEST math.test.js refuses text')], {}, undefined, [LIST]);
+    const back = r.m.builder[2].messages.at(-1)!.content;
+    expect(back).toContain('CASES WITHOUT A TEST\n- add(-1, "2") -> error\n  Reviewer: it printed 12');
+    expect(back).not.toContain('add(1, 2) -> 3');
+    expect([r.m.reviewer.length, r.res.status]).toEqual([2, 'done']);
+  });
+  test('a list that fails, never comes or is empty does not stop the run', async () => {
+    for (const list of [[new InfraError('LLM request failed: 500')], ['no idea'], [['read', { path: 'math.js' }]], ['CASES\nNONE']] as Step[][]) {
+      const r = await run([FIX, DONE], [CLEAN], {}, undefined, list);
+      expect(r.res.status).toBe('done');
+      expect(has(r.m.builder[0], '# Cases to test')).toBe(false);
+      expect(has(r.m.reviewer[0], '# Cases the request names') || has(r.m.reviewer[0], 'NO TEST')).toBe(false);
+      expect(r.m.lister.length).toBeLessThanOrEqual(CASES.turns + 2);
+    }
+  });
+  test('not asked for without the reviewer, or in a short run', async () => {
+    expect((await run([FIX, DONE], [], { review: false }, undefined, [LIST])).m.lister).toHaveLength(0);
+    expect((await run([FIX, DONE], [CLEAN], { wallMs: 14 * 60_000 }, undefined, [LIST])).m.lister).toHaveLength(0);
+  });
+  test('parseCases', () => {
+    expect(parseCases('<think>CASES\n1. no</think>**CASES**\n1. a -> b\n2) **c** -> d')).toEqual(['a -> b', 'c** -> d']);
+    expect(parseCases('## CASES\nNONE')).toEqual([]);
+    expect(parseCases('1. a -> b')).toBeNull();
+    expect(parseCases('CASES\nI am not sure')).toBeNull();
+    expect(parseCases(`CASES\n${Array.from({ length: 40 }, (_, i) => `${i + 1}. x`).join('\n')}`)).toHaveLength(CASES.max);
+    expect(casesNote([])).toBe('');
+  });
+  test('untested reads only the CASES part and only numbers on the list', () => {
+    const cases = ['a -> b', 'c -> d', 'e -> f'];
+    expect(untested('CASES\n1. TEST x\n**2.** NO TEST\n- 3: NO TEST - hangs\n9. NO TEST\nPROBLEMS\n1. NO TEST', cases)).toEqual(['- c -> d', '- e -> f\n  Reviewer: hangs']);
+    expect(untested('PROBLEMS\n1. NO TEST', cases)).toEqual([]);
+  });
+  test('a numbered problem and an untested case are both sent', () => {
+    const v = parseReview(marked('NO TEST', '1. WHERE: a.js:1\n   WRONG: x'), ['one', 'two']);
+    expect(v.kind === 'problems' && v.text.includes('WRONG: x') && v.text.includes('- two')).toBe(true);
+    expect(parseReview(marked('TEST y'), ['one', 'two'])).toEqual({ kind: 'clean' });
   });
 });

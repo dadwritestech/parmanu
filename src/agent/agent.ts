@@ -46,6 +46,7 @@ import { BASELINE, FINISH, SET_CHECK } from './tools';
 import { tamperHits } from '../gates/gates';
 import { askTrial, keepIn, moveOut, namesIn, projectTouched, trialFiles } from './trial';
 import { type Budget, budgetFor } from './window';
+import { CASES, CASES_NOW, CASES_SYSTEM, casesNote, casesRequest, parseCases } from './cases';
 import { ANSWER_NOW, changeView, midwayMessage, NOTE_PROBLEM, notesVerdict, noteText, parseReview, putBack, refuseForReview, REVIEW, REVIEW_SYSTEM, reviewMessage, reviewRequest, saveTree, testRuns, treeHash, unseenVersions } from './codereview';
 import { CHECKS, projectChecks, wrapUpMessage } from './checks';
 import { START_AT, startMessage } from './startnudge';
@@ -296,6 +297,8 @@ interface State {
   keep: string[];
   /** Findings of the fresh reviewer, one per review that found something; reviews done; the files the last one saw. */
   findings: string[];
+  /** The cases listed from the request before the work began. */
+  cases: string[];
   reviews: number;
   reviewedAt: string;
   /** The project's own checks: versions of the change they judged, times they sent the run back, and their last results. */
@@ -344,6 +347,7 @@ const persisted = (a: State) => ({
   trialAsked: a.trialAsked,
   keep: a.keep,
   findings: a.findings,
+  cases: a.cases,
   reviews: a.reviews,
   reviewedAt: a.reviewedAt,
   checked: a.checked,
@@ -514,6 +518,7 @@ function newState(deps: AgentDeps, session: Session, task: string, base: string)
     trialAsked: null,
     keep: [],
     findings: [],
+    cases: [],
     reviews: 0,
     reviewedAt: '',
     checked: [],
@@ -544,7 +549,8 @@ export async function runAgent(deps: AgentDeps, task: string, images?: ImagePart
   const session = new Session(deps.sessionPath);
   session.onWrite = deps.observe;
   const a = newState(deps, session, task, base);
-  a.packet = taskMessage(task, repoOverview(deps.root, 1500), deps.window) + projectCheckNote(deps) + planNote(deps.plan);
+  a.cases = await listCases(a);
+  a.packet = taskMessage(task, repoOverview(deps.root, 1500), deps.window) + projectCheckNote(deps) + planNote(deps.plan) + casesNote(a.cases);
   const messages: Message[] = [
     { role: 'system', content: systemFor(deps, task) },
     { role: 'user', content: a.packet, ...(images?.length ? { images } : {}) },
@@ -605,6 +611,7 @@ function restoreState(a: State, st: Persisted): void {
   a.trialAsked = st.trialAsked ?? null;
   a.keep = st.keep ?? [];
   a.findings = st.findings ?? [];
+  a.cases = st.cases ?? [];
   a.reviews = st.reviews ?? 0;
   a.reviewedAt = st.reviewedAt ?? '';
   a.checked = st.checked ?? [];
@@ -660,6 +667,7 @@ export async function continueAgent(deps: AgentDeps, message: string, images?: I
   a.failsUnseen = 0;
   a.stuckLooks = 0;
   a.findings = [];
+  a.cases = [];
   a.reviews = 0;
   a.reviewedAt = '';
   a.checked = [];
@@ -911,6 +919,65 @@ async function versionsHere(root: string): Promise<string[]> {
   return outs.map((o) => o.output.trim()).filter((s) => /^(Python|Node) v?\d+\.\d+\S*$/.test(s));
 }
 
+/** The cases the request names, from a conversation that sees nothing else. The run goes on without them if this fails. */
+async function listCases(a: State): Promise<string[]> {
+  const { deps } = a;
+  if (!deps.review || deps.chat || deps.wallMs < CASES.minWallMs) return [];
+  const t0 = Date.now();
+  const deadline = t0 + CASES.capMs;
+  const lean = deps.lean ?? leanFromEnv(process.env);
+  const ctx = makeCtx(deps, deps.asker, deadline);
+  const tools = [readTool, grepTool, globTool];
+  const messages: Message[] = [
+    { role: 'system', content: CASES_SYSTEM },
+    { role: 'user', content: casesRequest(a.guardText.slice(0, REVIEW.taskChars)) },
+  ];
+  let cases: string[] | null = null;
+  let error = '';
+  try {
+    for (let turn = 1, asked = 0; cases === null && asked < 2; turn++) {
+      const over = turn > CASES.turns || Date.now() > deadline;
+      if (over) {
+        asked++;
+        messages.push({ role: 'user', content: CASES_NOW });
+      }
+      const r = await deps.llm.chat({
+        messages,
+        tools: tools.map((t) => t.schema),
+        maxTokens: CASES.maxTokens,
+        thinkBudget: over ? REVIEW.answerThink : CASES.thinkBudget,
+        timeoutMs: Math.max(60_000, deadline - Date.now()),
+      });
+      messages.push({ role: 'assistant', content: r.content, ...(r.toolCalls.length ? { toolCalls: r.toolCalls } : {}), ...(lean && r.reasoning ? { reasoning: r.reasoning } : {}) });
+      if (!r.toolCalls.length) {
+        cases = parseCases(r.content);
+        if (cases === null && !over) {
+          asked++;
+          messages.push({ role: 'user', content: CASES_NOW });
+        }
+      }
+      for (const call of r.toolCalls) {
+        const tool = tools.find((t) => t.schema.name === call.name);
+        let out = tool ? 'Not run: give the list now.' : `There is no ${call.name} here. Your tools: ${tools.map((t) => t.schema.name).join(', ')}.`;
+        if (tool && !over) {
+          try {
+            out = await tool.run(call.args, ctx);
+          } catch (e) {
+            if (e instanceof InfraError) throw e;
+            out = `Error: ${(e as Error).message}`;
+          }
+        }
+        messages.push({ role: 'tool', toolCallId: call.id, content: trimOutput(out, a.budget.toolOutput) });
+      }
+    }
+  } catch (e) {
+    if (!(e instanceof InfraError)) throw e;
+    error = e.message;
+  }
+  deps.ledger.append('cases', { ms: Date.now() - t0, ok: cases !== null, cases: cases ?? [], ...(error ? { error } : {}) });
+  return cases ?? [];
+}
+
 const REVIEW_TOOLS = [readTool, grepTool, globTool, bashTool];
 
 /**
@@ -937,6 +1004,7 @@ async function freshReview(a: State, notes: string[], midway: boolean): Promise<
         midway,
         checks: a.checkNotes,
         versions,
+        cases: a.cases,
       }),
     },
   ];
@@ -957,17 +1025,17 @@ async function freshReview(a: State, notes: string[], midway: boolean): Promise<
       // One long thought used up the time: ask once for what it has.
       if (asked || !(e instanceof InfraError) || !e.message.includes('TimeoutError')) throw e;
       asked++;
-      messages.push({ role: 'user', content: ANSWER_NOW('The time for this review is up.') });
+      messages.push({ role: 'user', content: ANSWER_NOW('The time for this review is up.', a.cases.length > 0) });
       continue;
     }
     deps.ledger.append('review_llm', { turn: a.turn, step: turn, prompt: r.usage.prompt, completion: r.usage.completion });
     messages.push({ role: 'assistant', content: r.content, ...(r.toolCalls.length ? { toolCalls: r.toolCalls } : {}), ...(lean && r.reasoning ? { reasoning: r.reasoning } : {}) });
     if (!r.toolCalls.length) {
-      const v = parseReview(r.content);
+      const v = parseReview(r.content, a.cases);
       if (v.kind === 'problems') return v.text;
       if (v.kind === 'clean') return '';
       asked++;
-      messages.push({ role: 'user', content: ANSWER_NOW('That is not a review in the form asked for.') });
+      messages.push({ role: 'user', content: ANSWER_NOW('That is not a review in the form asked for.', a.cases.length > 0) });
       continue;
     }
     for (const call of r.toolCalls) {
@@ -998,7 +1066,7 @@ async function freshReview(a: State, notes: string[], midway: boolean): Promise<
       asked ? 'The review is over.' : Date.now() > deadline ? 'The time for this review is up.' : turn >= REVIEW.turns ? 'You have used all your steps.' : r.usage.prompt > deps.window * REVIEW.window ? 'There is no more room for reading.' : '';
     if (why) {
       asked++;
-      messages.push({ role: 'user', content: ANSWER_NOW(why) });
+      messages.push({ role: 'user', content: ANSWER_NOW(why, a.cases.length > 0) });
     }
   }
   return null;
