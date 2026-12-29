@@ -105,7 +105,7 @@ These switches are for larger local models changing a project that already has c
 }
 ```
 
-Then give the run enough time, because the reviewer needs some of it: `anu -p --wall-min 60 "<the task>"`. The first two switches matter most. On eight real changes, one attempt each, the lean loop with the short instructions scored 23 of 24 with Qwen3.8 27B and 20 of 24 with Qwen4 35B, against 16 and 15 with the default settings. The reviewer and the start reminder apply to `anu -p` and other single runs, not to the chat.
+Then give the run enough time, because the reviewer needs some of it: `anu -p --wall-min 60 "<the task>"`. The first two switches matter most. On eight real changes, one attempt each, the lean loop with the short instructions scored 23 of 24 with Qwen3.8 27B and 20 of 24 with Qwen4 35B, against 16 and 15 with the default settings. Give the 35B a large context if you can: with 120k instead of 65k, and the finish rule (`ANU_PROVE=1`) on, two attempts scored 24 and 23. The finish rule sent nothing back in either, so the context is the likelier reason. The reviewer and the start reminder apply to `anu -p` and other single runs, not to the chat.
 
 ## Library index
 
