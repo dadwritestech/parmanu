@@ -1,0 +1,59 @@
+name: Bug report
+description: Something doesn't work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Remove API keys, private code and personal details before you paste anything.
+  - type: textarea
+    id: command
+    attributes:
+      label: What you ran
+      description: The exact command or prompt, and the steps to reproduce it.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `anu --version`.
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      description: Name and quant, for example Qwen3.8 27B Q6_K.
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: Server and context size
+      description: For example llama.cpp, 120000 tokens.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+    validations:
+      required: true
+  - type: textarea
+    id: ledger
+    attributes:
+      label: Ledger or log
+      description: For an agent run, the output of `anu ledger <run-id>`, or of the run with `--json`.
+      render: text

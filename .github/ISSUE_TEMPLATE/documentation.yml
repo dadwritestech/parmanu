@@ -1,0 +1,17 @@
+name: Documentation problem
+description: A wrong command, a broken link, or something unclear
+labels: [documentation]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Page
+      description: A link to the page or file.
+    validations:
+      required: true
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What is wrong, and what it should say
+    validations:
+      required: true

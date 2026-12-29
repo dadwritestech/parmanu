@@ -35,7 +35,7 @@ parmanu is maintained by one person. Every pull request costs review time, so th
 
    All three must pass. CI runs the same on every pull request and the branch can't be merged while it's red.
 6. **Update the docs** in the same pull request when behaviour, a flag, a setting or a command changes. A new flag goes in `src/cli-options.ts` with its description, then `bun run docs:cli`.
-7. **Open the pull request** against `main`, link the issue (`Closes #123`), and fill in what changed and how you tested it.
+7. **Open the pull request** against `main`, link the issue (`Closes #123`), and fill in the template: what changed and how you tested it.
 
 ## Commits
 
@@ -83,11 +83,11 @@ Using an AI tool is fine; parmanu itself is built with them. But:
 
 ## Security
 
-Don't open a public issue for a vulnerability. Report it privately through **Security → Report a vulnerability** on the repository.
+Don't open a public issue for a vulnerability. Report it privately through **Security → Report a vulnerability** on the repository. See the [security policy](SECURITY.md).
 
 ## Conduct
 
-Be civil and stay on topic. The maintainer decides what is merged, and may close an issue or pull request with a short reason or none.
+Be civil and stay on topic. The maintainer decides what is merged, and may close an issue or pull request with a short reason or none. See the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Licence
 

@@ -1,0 +1,31 @@
+name: Benchmark result
+description: You ran the benchmarks and got a different result
+body:
+  - type: textarea
+    id: commands
+    attributes:
+      label: Commands
+      description: The exact `anu eval` commands.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Setup
+      description: Model file, server and its settings, hardware, and `anu --version`.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Your result, and the published one
+    validations:
+      required: true
+  - type: textarea
+    id: runs
+    attributes:
+      label: Run directory
+      description: Attach it as a zip, or link to it. Remove API keys first.
+    validations:
+      required: true

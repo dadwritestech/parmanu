@@ -1,0 +1,30 @@
+name: Proposal
+description: Suggest a change, before writing any code
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: Wait for a yes here before you open a pull request. Skills, prompts, extensions and hooks belong in [your own package](https://github.com/dadwritestech/parmanu/blob/main/docs/packages.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you were doing, and what got in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: What you would change
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What you do today instead
+  - type: checkboxes
+    id: work
+    attributes:
+      label: Doing the work
+      options:
+        - label: I would write this myself if it is agreed.
