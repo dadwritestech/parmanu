@@ -146,18 +146,19 @@ test.if(process.platform === 'win32')('a command with 2>nul leaves no file calle
 
 // Git bash runs a lone last command in its own place, and a command killed by a signal then ends with status 9 << 8.
 // Bun keeps the low byte, which is 0, so a hanging test stopped by `timeout -s KILL` was recorded as a passing check.
+// `timeout -s KILL` ends with 137 from GNU coreutils and with 124 from the one in Ubuntu 26.04.
 test.each([
-  ['timeout -s KILL 1 sleep 5', 137],
-  [`bash -c 'kill -9 $$'`, 137],
-  [`bash -c 'kill -SEGV $$'`, 139],
-  [pipefail('timeout -s KILL 1 sleep 5'), 137],
-  ['timeout 1 sleep 5', 124],
-  ['true', 0],
-  ['(exit 3)', 3],
-])('a command ended by a signal is not reported as a pass: %s', async (cmd, code) => {
+  ['timeout -s KILL 1 sleep 5', [124, 137]],
+  [`bash -c 'kill -9 $$'`, [137]],
+  [`bash -c 'kill -SEGV $$'`, [139]],
+  [pipefail('timeout -s KILL 1 sleep 5'), [124, 137]],
+  ['timeout 1 sleep 5', [124]],
+  ['true', [0]],
+  ['(exit 3)', [3]],
+])('a command ended by a signal is not reported as a pass: %s', async (cmd, codes) => {
   const r = await runShell(cmd, makeRepo({}), 20_000);
   expect(r.timedOut).toBe(false);
-  expect(r.code).toBe(code);
+  expect(codes).toContain(r.code!);
 });
 
 test('an unfinished heredoc gets nothing extra written into its file', async () => {

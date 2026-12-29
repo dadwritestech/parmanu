@@ -68,5 +68,5 @@ test('a background command ended by a signal is not reported as a pass', async (
   const shells = new BackgroundShells();
   const job = shells.start('timeout -s KILL 1 sleep 5', process.cwd());
   for (let i = 0; i < 100 && job.code === null; i++) await Bun.sleep(100);
-  expect(job.code).toBe(137);
+  expect([124, 137]).toContain(job.code!); // 137 from GNU timeout, 124 from the one in Ubuntu 26.04
 });
