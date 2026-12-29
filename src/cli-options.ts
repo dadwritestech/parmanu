@@ -97,7 +97,7 @@ export const OPTION_DOCS: Record<OptionName, OptionDoc> = {
   'wall-min': { group: 'run', arg: '<n>', help: 'stop after this many minutes (default 30)' },
   'no-global': { group: 'run', help: "don't load skills and packages from `~/.anu`" },
   'task-file': { group: 'run', arg: '<path>', help: 'read the task from a file' },
-  planner: { group: 'run', arg: '<model>', help: 'with `-p` or `--agent`, this model writes a plan first and `--model` builds it: a local id, or `<provider>/<id>`' },
+  planner: { group: 'run', arg: '<model>', help: 'experimental: with `-p` or `--agent`, this model writes a plan first and `--model` builds it: a local id, or `<provider>/<id>`' },
   'plan-file': { group: 'run', arg: '<path>', help: 'with `-p` or `--agent`, build from a plan already written' },
   html: { group: 'other', help: 'with `anu export`, write a web page' },
   jsonl: { group: 'other', help: 'with `anu export`, write a JSONL export' },

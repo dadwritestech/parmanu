@@ -83,7 +83,7 @@ Finer controls for those switches, for tuning and evals:
 | `ANU_ADAPTIVE_THINK` | `0` | `1`: on a model served with reasoning off, ask it to think on the turns that plan a fix |
 | `ANU_LEAN` | `0` | `1`: the lean loop, experimental. The model's own reasoning is sent back to it for the rest of the task, it may think up to 10,000 tokens a reply (unless `ANU_THINK` is set), and parmanu steps in less: no notes about long investigating or circling rewrites, no fresh designs, no spec audit, no early compaction. Refused repeats and the finish checks stay. Set `ANU_PROMPT=short` too for the short instructions |
 | `ANU_SPEC_AUDIT` | `1` | `0`: skip the spec audit. With it on, the first time a run would end done the model is sent back once to list each requirement of the task, write a test of its end state, and pass it |
-| `ANU_PLANNER` | unset | a bigger model that writes a plan before the small one builds (`anu -p` and `anu run --agent`; flag `--planner`): a local model id, or `<provider>/<id>` for a paid API. It reads the task and the repository and writes steps, shared names and one check per step, no code. A local planner is unloaded before the builder loads. If it fails, the run goes on without a plan |
+| `ANU_PLANNER` | unset | experimental: a bigger model that writes a plan before the small one builds (`anu -p` and `anu run --agent`; flag `--planner`): a local model id, or `<provider>/<id>` for a paid API. It reads the task and the repository and writes steps, shared names and one check per step, no code. A local planner is unloaded before the builder loads. If it fails, the run goes on without a plan |
 | `ANU_PLAN_FILE` | unset | a plan already written, used instead of asking a planner (flag `--plan-file`) |
 | `ANU_TIDY` | `1` | when a run ends, trial scripts the model wrote while working (`repro_task.py`, `scratch/try.js`) are moved out of your project into the run's folder, `.anu/runs/<id>/trial-files`. Nothing is deleted. A script whose name does not give it away is moved only after asking the model. Not used in chat. `0`: leave them where they are |
 | `ANU_CHECKS` | `0` | `1`: the project's own checks, experimental. Before a run may end, parmanu runs the project's type check (`npm run typecheck` or similar, `tsc`, or mypy the way the project runs it) and its whole test command, compares every failure with the original code, and sends the model back, up to three times, for what fails only with its change. Changed files are swapped for the originals during the comparison and put back; a copy is kept in the run's folder meanwhile. Takes at most five minutes or a third of the time left. Existing tests the model edited are also run in their original form; it is asked once about each one that its change breaks. The type check also runs once when 70% of the time has gone. At 80%, every check runs and the model is told to finish. Not used in chat |
@@ -93,6 +93,18 @@ Finer controls for those switches, for tuning and evals:
 | `ANU_PAGELOAD` | `1` | after each edit to a web page that opens from disk, parmanu opens it once in a headless Chrome, Edge or other Chromium browser (about a second). A page that throws an error while loading fails the check, is never saved as a good version, and is refused at the finish up to three times; if it is still broken at the end, the last version that opened is put back, unless that was less than half the size (an unfinished skeleton). Errors the page already had before the run do not count. Skipped when no browser is found. `0` turns it off |
 | `ANU_LOOK` | `0` | `1`: the page check, experimental. With it on, a run that built a web page may not end before parmanu has opened the page in a headless Chrome, Edge or other Chromium browser, used every control, and sent the model what happened: errors, buttons that do nothing, a Pause that does not stop. Up to three looks per run at the finish, and two more in the middle of a run whose check keeps failing. A page that still throws an uncaught error at the end is not reported as verified, unless the project has its own tests and they pass. In the one 9B comparison so far it did not raise the scores, so it is off. The page gets a throwaway profile, and requests that could change something on a server are blocked. Pages that need a dev server are skipped, and so is everything when no browser is found |
 | `ANU_TAMPER` | `on` | `off`: let the agent weaken the checks. When on, a write, edit or command that deletes a test, removes assertions, adds skips, or changes `anu.toml`, `conftest.py` or a file the task says not to change is put back at once, and the model is told why. Asking to "update/add/remove the tests" allows test edits. |
+
+### For a 27B to 35B model in an existing project
+
+These switches are for larger local models changing a project that already has code and tests. They are experimental and off by default. Put them in the project's `.anu/settings.json`:
+
+```json
+{
+  "env": { "ANU_LEAN": "1", "ANU_PROMPT": "short", "ANU_REVIEW": "1", "ANU_START": "1" }
+}
+```
+
+Then give the run enough time, because the reviewer needs some of it: `anu -p --wall-min 60 "<the task>"`. The first two switches matter most. On eight real changes, one attempt each, the lean loop with the short instructions scored 23 of 24 with Qwen3.8 27B and 20 of 24 with Qwen4 35B, against 16 and 15 with the default settings. The reviewer and the start reminder apply to `anu -p` and other single runs, not to the chat.
 
 ## Library index
 

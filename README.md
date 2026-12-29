@@ -110,6 +110,9 @@ parmanu
 If your server needs a key, set `ANU_API_KEY`, or set `ANU_LLAMAFORGE_CONFIG` to the path of a LlamaForge
 `config.json`. parmanu reads the key from there and never prints it.
 
+Running a 27B to 35B model on an existing project? See the
+[recommended switches](docs/settings.md#for-a-27b-to-35b-model-in-an-existing-project).
+
 ## Sessions
 
 Every chat is a session in `<repo>/.anu/runs/<id>/`. `anu -c` continues the newest one, `anu -r` picks one
