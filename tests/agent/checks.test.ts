@@ -31,8 +31,8 @@ function setup(change: Record<string, string>, more: Partial<ChecksInput> = {}, 
   const cmds: string[] = [];
   const run = more.run ?? ((cmd: string, ms: number) => runShell(cmd, root, ms));
   const input: ChecksInput = {
-    root, base: 'HEAD', aside: [], backup: join(root, '.git', 'checks-backup'), budgetMs: 60_000, original: new Map(), slow: new Set(),
-    ...more,
+    root, base: 'HEAD', aside: [], backup: join(root, '.git', 'checks-backup'), budgetMs: 60_000, original: new Map(), slow: new Set(), asked: new Set(),
+    ...(more as object),
     run: (cmd, ms) => (cmds.push(cmd), run(cmd, ms)),
   };
   const intact = () => {
@@ -211,4 +211,87 @@ test('a run may not finish on a broken test: it is sent back, then ends when rep
   expect(readFileSync(join(root, 'math.js'), 'utf8')).toBe(FIXED);
   const seen = readFileSync(join(dir, 'ledger.jsonl'), 'utf8').split('\n').filter((l) => l.includes('"checks"')).map((l) => JSON.parse(l).sent);
   expect(seen).toEqual([true, false]);
+});
+
+const EDITED = FILES['test/math.test.js'].replace('mul(2, 3), 6', 'mul(2, 3), 5');
+const ADDS = FIXED.replace('a * b', 'a + b');
+
+test('an existing test edited to fit broken code is caught, asked about once, then left to the reviewer', async () => {
+  const { input, intact } = setup({ 'math.js': ADDS, 'test/math.test.js': EDITED, 'test/new.test.js': TEST("test('new', () => assert.equal(add(1, 1), 2));") });
+  const r = await projectChecks(input);
+  expect(r.broken).toContain('You changed existing tests (test/math.test.js)');
+  expect(r.broken).toContain('  multiplies');
+  expect(r.broken).not.toContain('  old failure');
+  expect(r.broken).not.toContain('These fail only with your change');
+  intact();
+  const again = await projectChecks(input);
+  expect(again.broken).toBeNull();
+  expect(again.notes.join('\n')).toContain('edited FAIL in their original form');
+  intact();
+});
+
+test('an edited test whose original still passes is no problem', async () => {
+  const more = `${FILES['test/math.test.js']}test('adds', () => assert.equal(add(1, 2), 3));\n`;
+  const { input, intact } = setup({ 'math.js': FIXED, 'test/math.test.js': more });
+  const r = await projectChecks(input);
+  expect(r.broken).toBeNull();
+  expect(r.notes.join('\n')).toContain('nothing new fails');
+  intact();
+});
+
+test('pytest runs only the edited test files in their original form', async () => {
+  const { input, cmds, intact } = setup({ 'src/a.py': 'x = 2\n', 'tests/test_a.py': 'def test_a(): assert True\n' }, {
+    run: async (cmd) => {
+      if (!cmd.includes('pytest')) return res(cmd.includes('--version') ? 1 : 0);
+      const [code, own] = ['src/a.py', 'tests/test_a.py'].map((f) => readFileSync(join(input.root, f), 'utf8'));
+      return code!.includes('2') && own!.includes('pass') ? res(1, 'FAILED tests/test_a.py::test_a - x\n') : res(0);
+    },
+  }, PY);
+  expect((await projectChecks(input)).broken).toContain('  tests/test_a.py::test_a');
+  expect(cmds.filter((c) => c.includes('pytest')).map((c) => c.replace(/.*errors ?/, ''))).toEqual(['', "'tests/test_a.py'", "'tests/test_a.py'", "'tests/test_a.py'"]);
+  intact();
+});
+
+test('near the end of its time a run gets every check and is told to finish, once', async () => {
+  const root = makeRepo(FILES);
+  const dir = join(root, '.anu', 'runs', 'r1');
+  const wallMs = 180_000;
+  const real = Date.now;
+  let skip = 0;
+  const steps: [string, Record<string, unknown>][] = [
+    ['write', { path: 'math.js', content: ADDS }],
+    ['write', { path: 'try_it.js', content: "import { add } from './math.js';\nconsole.log(add(1, 2));\n" }],
+    ['bash', { cmd: 'node try_it.js' }],
+    ['write', { path: 'math.js', content: FIXED }],
+    ['finish', { summary: 'done' }],
+  ];
+  const bodies: string[] = [];
+  const profile = profileFor('qwen3.8-27b');
+  const fetchFn = (async (_: string, init: RequestInit) => {
+    bodies.push(String(init.body));
+    const [name, args] = steps.shift()!;
+    if (name === 'bash') skip = wallMs * 0.8;
+    return new Response(JSON.stringify({ choices: [{ message: { content: '', tool_calls: [{ id: `c${steps.length}`, function: { name, arguments: JSON.stringify(args) } }] } }], usage: {} }));
+  }) as unknown as typeof fetch;
+  Date.now = () => real() + skip;
+  try {
+    await runAgent(
+      { root, llm: new OpenAIClient({ baseUrl: 'http://x/v1', profile, fetchFn }), profile, ledger: new Ledger(join(dir, 'ledger.jsonl')), asker: new HeadlessAsker(), window: 32768, sessionPath: join(dir, 'session.jsonl'), checks: true, tidy: true, lean: true, design: null, wallMs, includeGlobal: false },
+      'fix add',
+    );
+  } finally {
+    Date.now = real;
+  }
+  expect(steps).toEqual([]);
+  expect(bodies.map((b) => b.includes('Start nothing new'))).toEqual([false, false, false, true, true]);
+  expect(bodies[3]).toContain('multiplies');
+  expect(bodies[3]).toContain('try_it.js will be moved out');
+  expect(bodies[4]!.split('Start nothing new')).toHaveLength(2);
+  expect(existsSync(join(root, 'try_it.js'))).toBe(false);
+});
+
+test('mocha names are read, though each takes several lines', () => {
+  const out = '\x1b[92m \x1b[0m\x1b[32m 9 passing\x1b[0m\n\x1b[31m  2 failing\x1b[0m\n\n\x1b[0m  1) no-this\n       valid\n         f = function () {};:\n\n      \x1b[31mAssertionError: a:\n\n  b\x1b[0m\n\x1b[0m  2) top level:\n\n      Error: x\n';
+  expect([...failingTests(out)]).toEqual(['no-this > valid > f = function () {};', 'top level']);
+  expect([...failingTests('  1) not a list:\n\n')]).toEqual([]);
 });

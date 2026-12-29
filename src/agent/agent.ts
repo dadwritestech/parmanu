@@ -47,7 +47,7 @@ import { tamperHits } from '../gates/gates';
 import { askTrial, keepIn, moveOut, namesIn, projectTouched, trialFiles } from './trial';
 import { type Budget, budgetFor } from './window';
 import { ANSWER_NOW, changeView, midwayMessage, NOTE_PROBLEM, notesVerdict, noteText, parseReview, putBack, refuseForReview, REVIEW, REVIEW_SYSTEM, reviewMessage, reviewRequest, saveTree, testRuns, treeHash, unseenVersions } from './codereview';
-import { CHECKS, projectChecks } from './checks';
+import { CHECKS, projectChecks, wrapUpMessage } from './checks';
 import { START_AT, startMessage } from './startnudge';
 import { errorsAtStart, loadMessage, MAX_LOAD_REFUSALS, newErrors, type PageLoad, refusedMessage, worthRestoring } from './pageload';
 import { clipReport, type Look, LOOK_MIN_LEFT_MS, lookMessage, MAX_LOOKS, MAX_STUCK_LOOKS, STUCK_FAILS, pageState, pageToLookAt, worthSending, wrongAt } from './lookgate';
@@ -304,6 +304,9 @@ interface State {
   checkNotes: string[];
   checkOriginal: Map<string, ShellResult>;
   checkSlow: Set<string>;
+  checkAsked: Set<string>;
+  /** Told to finish, near the end of its time. */
+  wrapped: boolean;
   /** Start reminders passed or sent so far. */
   startNudges: number;
 }
@@ -347,6 +350,8 @@ const persisted = (a: State) => ({
   checkBacks: a.checkBacks,
   checkNotes: a.checkNotes,
   checkSlow: [...a.checkSlow],
+  checkAsked: [...a.checkAsked],
+  wrapped: a.wrapped,
   startNudges: a.startNudges,
 });
 
@@ -516,6 +521,8 @@ function newState(deps: AgentDeps, session: Session, task: string, base: string)
     checkNotes: [],
     checkOriginal: new Map(),
     checkSlow: new Set(),
+    checkAsked: new Set(),
+    wrapped: false,
     startNudges: 0,
   };
 }
@@ -604,6 +611,8 @@ function restoreState(a: State, st: Persisted): void {
   a.checkBacks = st.checkBacks ?? 0;
   a.checkNotes = st.checkNotes ?? [];
   a.checkSlow = new Set(st.checkSlow ?? []);
+  a.checkAsked = new Set(st.checkAsked ?? []);
+  a.wrapped = st.wrapped ?? false;
   a.startNudges = st.startNudges ?? 0;
   a.packet = st.packet ?? taskMessage(a.task, repoOverview(a.deps.root, 1500), a.deps.window) + projectCheckNote(a.deps) + planNote(a.deps.plan);
   if (a.looper) {
@@ -655,6 +664,7 @@ export async function continueAgent(deps: AgentDeps, message: string, images?: I
   a.reviewedAt = '';
   a.checked = [];
   a.checkBacks = 0;
+  a.wrapped = false;
   a.checkNotes = [];
   a.checkOriginal = new Map();
   a.startNudges = 0;
@@ -845,15 +855,17 @@ async function lookVerdict(a: State, verified: boolean): Promise<{ hard: string[
 
 /**
  * The project's own checks: what fails only with this change, or null when nothing does, they are off, or they have sent
- * the run back often enough. Each version of the change is judged once. Midway only the type check runs, as it is quick.
+ * the run back often enough. Each version of the change is judged once. Midway only the type check runs, as it is quick;
+ * near the end of the time ('wrapUp') everything runs, on work that may be unfinished.
  */
-async function checksBlock(a: State, midway = false): Promise<string | null> {
+async function checksBlock(a: State, when: 'finish' | 'midway' | 'wrapUp' = 'finish'): Promise<string | null> {
   const { deps } = a;
   if (!deps.checks || deps.chat) return null;
   const saved = saveTree(deps.root, a.base);
+  const midway = when === 'midway';
   const version = (midway ? 'types ' : '') + treeHash(saved);
   if (!saved.size || a.checked.includes(version)) return null;
-  const budgetMs = Math.min(midway ? CHECKS.midMs : CHECKS.capMs, (a.deadline - Date.now()) / 3);
+  const budgetMs = Math.min(midway ? CHECKS.midMs : CHECKS.capMs, (a.deadline - Date.now()) / (a.wrapped ? 2 : 3));
   if (budgetMs < 15_000) return null;
   a.checked.push(version);
   const t = trials(a);
@@ -868,6 +880,7 @@ async function checksBlock(a: State, midway = false): Promise<string | null> {
       budgetMs,
       original: a.checkOriginal,
       slow: a.checkSlow,
+      asked: a.checkAsked,
       typesOnly: midway,
       run: (cmd, ms) => runShell(pipefail(cmd), deps.root, ms),
     });
@@ -877,13 +890,14 @@ async function checksBlock(a: State, midway = false): Promise<string | null> {
     if (back.length) deps.ledger.append('checks_put_back', { turn: a.turn, files: back });
   }
   a.checkNotes = r.notes;
-  const send = r.broken !== null && a.checkBacks < CHECKS.backs;
-  deps.ledger.append('checks', { turn: a.turn, midway, ms: Date.now() - t0, steps: r.steps, notes: r.notes, sent: send, ...(r.broken ? { message: r.broken.slice(0, 3000) } : {}) });
+  const send = r.broken !== null && (when !== 'finish' || a.checkBacks < CHECKS.backs);
+  deps.ledger.append('checks', { turn: a.turn, midway, ...(when === 'wrapUp' ? { wrapUp: true } : {}), ms: Date.now() - t0, steps: r.steps, notes: r.notes, sent: send, ...(r.broken ? { message: r.broken.slice(0, 3000) } : {}) });
   if (!send) return null;
   // A look at unfinished work does not use up one of the times a finish may be refused.
-  if (!midway) a.checkBacks++;
+  if (when === 'finish') a.checkBacks++;
   a.idle = 0;
   a.deep = true;
+  if (when === 'wrapUp') return r.broken;
   return midway ? `CHECKS while you work. ${r.broken}` : `Not finished. ${r.broken}\nThen call finish again.`;
 }
 
@@ -1043,7 +1057,17 @@ async function clockNotes(a: State): Promise<string | null> {
   }
   if (share < REVIEW.clock || !touched()) return null;
   // Work that has been through a full round of checks is past the point where this helps.
-  const types = a.checked.length ? null : await checksBlock(a, true);
+  if (deps.checks && !a.wrapped && share >= CHECKS.wrapUp) {
+    // The last call: whatever happens next, this version has been through every check while there was time to repair it.
+    a.wrapped = true;
+    const found = await checksBlock(a, 'wrapUp');
+    const { ask } = trials(a);
+    if (ask.length) a.trialAsked = [...new Set([...(a.trialAsked ?? []), ...ask])];
+    const text = wrapUpMessage(Math.max(1, Math.round((a.deadline - Date.now()) / 60_000)), found, ask);
+    deps.ledger.append('wrap_up', { turn: a.turn, found: found !== null, trial: ask });
+    return text;
+  }
+  const types = a.checked.length ? null : await checksBlock(a, 'midway');
   const review = deps.review && !a.reviews ? await reviewBlocks(a, true) : null;
   return [types, review].filter(Boolean).join('\n\n') || null;
 }
@@ -1762,12 +1786,12 @@ function trials(a: State): { sure: string[]; ask: string[] } {
   return { sure: t.sure.filter((f) => !kept(f)), ask: t.ask.filter((f) => !kept(f)) };
 }
 
-/** Once per run, where it would end done: names the scripts that will be moved out, so the model can keep a real one. */
+/** Where a run would end done: names the scripts that will be moved out, so the model can keep a real one. */
 function trialBlocks(a: State): string | null {
-  if (a.trialAsked) return null;
-  const { ask } = trials(a);
+  // A file named once is not asked about again; one made since then is.
+  const ask = trials(a).ask.filter((f) => !a.trialAsked?.includes(f));
   if (!ask.length) return null;
-  a.trialAsked = ask;
+  a.trialAsked = [...(a.trialAsked ?? []), ...ask];
   a.idle = 0;
   a.deps.ledger.append('trial_ask', { turn: a.turn, files: ask });
   return askTrial(ask);

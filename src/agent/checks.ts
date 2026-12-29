@@ -4,6 +4,7 @@ import { changedFiles } from '../git/git';
 import type { ShellResult } from '../tools/shell';
 import { resolveVerifyCmd } from '../verify/verify';
 import { failingTests } from './baseline';
+import { TESTS } from './trial';
 
 /**
  * The project's own checks: before a run may end, parmanu itself runs the project's type check and its whole test
@@ -18,6 +19,11 @@ export const CHECKS = {
   capMs: 300_000,
   /** The type check alone, when the clock starts a review of unfinished work. */
   midMs: 90_000,
+  /**
+   * A run still going at this share of its time is told to finish, with a full round of checks. One 27B run used its
+   * whole hour, so nothing ever looked at the failing test it handed in.
+   */
+  wrapUp: 0.8,
   /** Failing test files rerun on their own for the comparison. */
   files: 20,
 };
@@ -41,6 +47,8 @@ export interface ChecksInput {
   original: Map<string, ShellResult>;
   /** Commands that ran out of time once; not tried again in this run. */
   slow: Set<string>;
+  /** Existing tests the model was already asked about because it edited them; not sent again. */
+  asked: Set<string>;
   typesOnly?: boolean;
   run: (cmd: string, timeoutMs: number) => Promise<ShellResult>;
 }
@@ -268,7 +276,55 @@ export async function projectChecks(p: ChecksInput): Promise<ChecksResult> {
       }
     };
 
+    /**
+     * The existing tests as they were, on the changed code. A model told that it broke a test can edit the test: the
+     * suite then passes and the breakage is handed in (27B, eslint: six tests). New test files are out of the way, as
+     * they may need what the model added to an existing helper.
+     */
+    const originalTests = async (s: Step): Promise<string | null> => {
+      const tests = new Map([...was].filter(([f]) => TESTS.test(f)));
+      const edited = [...tests].filter(([, bytes]) => bytes !== null).map(([f]) => f);
+      if (!edited.length) return null;
+      const name = `\`${shown(s.cmd)}\` with the existing tests as they were before the change`;
+      const late = () => (res.notes.push(`${name} ran out of time`), null);
+      const own = s.cmd === PYTEST && edited.every((f) => /(^|\/)(test_[^/]*|[^/]*_test)\.py$/.test(f));
+      const cmd = own ? `${PYTEST} ${edited.map((f) => `'${f}'`).join(' ')}` : s.cmd;
+      const run = () => swapped(root, `${p.backup}-tests`, tests, () => go(cmd));
+      const now = await run();
+      if (!now) return late();
+      let names: string[] = [];
+      let output = now.output;
+      if (now.code !== 0) {
+        const old = await onOriginal(s, cmd);
+        if (!old) return late();
+        const before = failures(old.output, root);
+        names = [...failures(now.output, root)].filter((n) => !before.has(n));
+        if (names.length || old.code === 0) {
+          const again = await run();
+          if (!again) return late();
+          const still = failures(again.output, root);
+          names = names.filter((n) => still.has(n)).sort();
+          output = again.output;
+          if (again.code !== 0 && (names.length || old.code === 0)) {
+            const what = names.length ? list(names) : `  ${tail(plain(output), 1200)}`;
+            res.notes.push(`existing tests that the author edited FAIL in their original form with this change, and pass on the original code:\n${what}`);
+            const keys = names.length ? names : [cmd];
+            if (keys.every((k) => p.asked.has(k))) return null;
+            for (const k of keys) p.asked.add(k);
+            return `You changed existing tests (${edited.slice(0, 10).join(', ')}). In their original form, these pass on the original code and fail with your change:\n${what}\nFor each one: does the task itself ask for behaviour the original test forbids? If so, keep your edit and say why in your finish summary. If not, your code breaks something that worked: put the original test back (\`git show ${base.slice(0, 12)}:<file>\` shows it) and fix the code.`;
+          }
+        }
+      }
+      res.notes.push(`${name}: nothing new fails`);
+      return null;
+    };
+
     const broken: string[] = [];
+    const edits: string[] = [];
+    const tryOriginalTests = async (s: Step) => {
+      const found = s.kind === 'test' ? await originalTests(s) : null;
+      if (found) edits.push(found);
+    };
     for (const s of steps) {
       const name = `\`${shown(s.cmd)}\``;
       if (p.slow.has(s.cmd)) {
@@ -285,6 +341,7 @@ export async function projectChecks(p: ChecksInput): Promise<ChecksResult> {
       }
       if (now.code === 0) {
         res.notes.push(`${name} passes`);
+        await tryOriginalTests(s);
         continue;
       }
       let names = [...failures(now.output, root)];
@@ -302,10 +359,12 @@ export async function projectChecks(p: ChecksInput): Promise<ChecksResult> {
         continue;
       }
       const before = failures(old.output, root);
-      const same = () => res.notes.push(`${name} fails only where the original code fails too`);
+      const same = () =>
+        res.notes.push(before.size ? `${name} fails only where the original code fails too` : `${name} fails with the original code too; which tests fail could not be read, so a new failure may be hidden`);
       names = names.filter((n) => !before.has(n));
       if (!names.length && old.code !== 0) {
         same();
+        await tryOriginalTests(s);
         continue;
       }
       let output = now.output;
@@ -321,6 +380,7 @@ export async function projectChecks(p: ChecksInput): Promise<ChecksResult> {
         names = names.filter((n) => still.has(n));
         if (again.code === 0 || (!names.length && old.code !== 0)) {
           same();
+          await tryOriginalTests(s);
           continue;
         }
         output = again.output;
@@ -335,9 +395,18 @@ export async function projectChecks(p: ChecksInput): Promise<ChecksResult> {
       broken.push(`${name} (exit ${code})${what}${errors.length ? '' : `\nIts output ends:\n${tail(plain(output), 1800)}`}`);
     }
     if (broken.length) {
-      res.broken = `The project's own checks were run on the original code and with your change. These fail only with your change:\n\n${broken.join('\n\n')}\n\nFix the code or, where your own new test is wrong, the test. Change an existing test only if the task asks for the behaviour it forbids. Do not silence a type error with an ignore comment or a cast unless the project does so in the same place.`;
+      edits.unshift(`The project's own checks were run on the original code and with your change. These fail only with your change:\n\n${broken.join('\n\n')}\n\nFix the code or, where your own new test is wrong, the test. Change an existing test only if the task asks for the behaviour it forbids. Do not silence a type error with an ignore comment or a cast unless the project does so in the same place.`);
     }
+    if (edits.length) res.broken = edits.join('\n\n');
   };
   await swapped(root, `${p.backup}-aside`, new Map(p.aside.map((f) => [f, null])), work);
   return res;
 }
+
+/** Sent once, near the end of the time: what still fails, and that nothing new should be started. */
+export const wrapUpMessage = (left: number, found: string | null, trial: string[]): string =>
+  [
+    `TIME: about ${left} minute${left === 1 ? ' is' : 's are'} left. When the time is up, the files are handed in as they are. Start nothing new: complete what is half done, make sure every test you added passes, then call finish.`,
+    found ?? '',
+    trial.length ? `${trial.join(', ')} will be moved out of the project when the run ends; do not spend time on deleting ${trial.length === 1 ? 'it' : 'them'}. If the task needs ${trial.length === 1 ? 'it' : 'one'} in the project, start your finish summary with "KEEP: " and the path.` : '',
+  ].filter(Boolean).join('\n\n');

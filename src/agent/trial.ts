@@ -16,7 +16,7 @@ const SCRIPT = /\.(js|cjs|mjs|ts|cts|mts|py|sh|rb|php|pl|ps1|bat|cmd|lua)$/i;
 /** Saved command output: only when a shell command named the file and no file tool wrote it. */
 const OUTPUT = /\.(txt|log|out|err|diff|patch|bak|orig)$/i;
 const REAL_TEXT = /^(requirements|constraints|cmakelists|robots|llms|humans|readme|license|notice|changelog|authors)/i;
-const TESTS = /(^|\/)(tests?|testing|specs?|__tests__)\/|(^|\/)test_[^/]*$|_tests?\.\w+$|\.(test|spec)\.\w+$/i;
+export const TESTS = /(^|\/)(tests?|testing|specs?|__tests__)\/|(^|\/)test_[^/]*$|_tests?\.\w+$|\.(test|spec)\.\w+$/i;
 /** The user asked for a script like this, so even an obvious name is asked about first. */
 const WANTS_SCRIPT = /\b(write|create|add|make|give)\b[^.\n]{0,40}\b(repro\w*|scratch|script)\b/i;
 

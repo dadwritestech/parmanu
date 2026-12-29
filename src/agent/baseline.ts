@@ -2,7 +2,7 @@ import type { ShellResult } from '../tools/shell';
 
 /**
  * Failing test ids in runner output: pytest (summary lines and -v lines), unittest and Django's runner, sympy's
- * bin/test section headers, node:test, vitest, jest, go and cargo. Names only have to be consistent between two runs
+ * bin/test section headers, node:test, vitest, jest, mocha, go and cargo. Names only have to be consistent between two runs
  * of the same command.
  */
 const PATTERNS = [
@@ -27,6 +27,9 @@ export function failingTests(out: string): Set<string> {
   const s = new Set<string>();
   const text = out.replace(/\x1b\[[0-9;]*m/g, '').replace(/\r/g, '');
   for (const re of PATTERNS) for (const m of text.matchAll(re)) s.add(m[1]);
+  // mocha lists its failures after the count, each name over several lines: "  1) suite", "       test:", an empty line.
+  const mocha = text.match(/^ *\d+ failing\n/m);
+  if (mocha) for (const m of text.slice(mocha.index).matchAll(/^ {2}\d+\) ([\s\S]+?):\n\n/gm)) s.add(m[1].trim().replace(/\s*\n\s*/g, ' > '));
   return s;
 }
 
