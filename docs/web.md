@@ -1,7 +1,8 @@
 # Web and notebook tools
 
 The chat has four tools beyond files and the shell: `web_fetch` and `web_search` reach the web, and `notebook_read` and
-`notebook_edit` work on Jupyter notebooks. `anu -p` and `--agent` runs do not have them.
+`notebook_edit` work on Jupyter notebooks. [`-p` on the chat engine](headless.md#-p-one-message), `--mode rpc` and the SDK have them too;
+plain `anu -p` and `anu run` do not.
 
 ## web_fetch
 
@@ -29,8 +30,9 @@ Keys go in the environment or in settings (`anu config set env.TAVILY_API_KEY â€
 
 ## Permissions
 
-The web tools only read, but they ask first, as in Claude Code: a page can carry anything, and a URL can carry what
-the model read. "Don't ask again" on a fetch allows that site. Rules:
+The web tools only read, but a page can carry anything, and a URL can carry what the model read. So in the `default` and
+`acceptEdits` modes they ask first, as in Claude Code. In `auto`, the mode parmanu starts in, they run without asking;
+add an `ask` rule to be asked there too. "Don't ask again" on a fetch allows that site. Rules:
 
 ```json
 {

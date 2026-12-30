@@ -1,7 +1,8 @@
 # Hooks
 
 The chat runs Claude Code hook commands. A hook is a shell command that parmanu runs at a set point. It gets a JSON
-event on stdin and answers with its exit code and output. `anu run` and `anu eval` never run hooks.
+event on stdin and answers with its exit code and output. Hooks also run in
+[`-p` on the chat engine](headless.md#-p-one-message), `--mode rpc` and the SDK. Plain `anu -p`, `anu run` and `anu eval` never run them.
 
 ## Where hooks come from
 

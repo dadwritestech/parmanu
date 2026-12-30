@@ -214,7 +214,7 @@ ${shipped(r, o.releases ?? [])}
 
 /* ---------------- models ---------------- */
 
-/** The same 9B model under each harness, one session, from docs/report/report-data.json. parmanu's row is its best configuration. */
+/** The same 9B model under each harness, one session; the same numbers as site/benchmarks.html. parmanu's row is its best configuration. */
 const HARNESS_9B = [
   { name: "parmanu", n: 41, us: true },
   { name: "Claude Code", n: 26 },

@@ -8,7 +8,7 @@ a file with broken syntax line by line until it is worse. Each playbook is the l
 | --- | --- | --- |
 | `rust` | `cargo check` | `cargo test` |
 | `go` | `go vet ./...` | `go test ./...` |
-| `java` | `gradle compileJava` / `mvn -q compile` | `gradle test` / `mvn test` |
+| `java` | `gradle compileJava compileTestJava` / `mvn -q test-compile` | `gradle test` / `mvn test` |
 | `cpp` | `cmake --build build` | `ctest --test-dir build` |
 | `python` | `python -m py_compile <file>` | `python -m pytest -q` |
 | `javascript` | `node --check <file>` / `tsc --noEmit` | `npm test` |
@@ -17,4 +17,4 @@ a file with broken syntax line by line until it is worse. Each playbook is the l
 anu install npm:@parmanu/playbooks
 ```
 
-parmanu offers a skill when the task mentions its language; `/skills` lists them.
+parmanu offers a skill when the task mentions its language.

@@ -156,7 +156,7 @@ export function files(kind, pkgName) {
       '3. Run the tests and report what still fails.',
     );
     out['skill.test.ts'] = SKILL_TEST(short);
-    out['README.md'] = readme(`A parmanu skill. Edit \`skills/${short}/SKILL.md\`; \`/skills\` in the chat lists it.`);
+    out['README.md'] = readme(`A parmanu skill. Edit \`skills/${short}/SKILL.md\`.`);
   } else if (kind === 'extension') {
     out[`extensions/${short}.ts`] = EXTENSION(short);
     out['extension.test.ts'] = EXTENSION_TEST(short);

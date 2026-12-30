@@ -92,7 +92,7 @@ export const OPTION_DOCS: Record<OptionName, OptionDoc> = {
   'session-dir': { group: 'session', arg: '<dir>', help: 'keep sessions here instead of `.anu/runs`' },
   agent: { group: 'run', help: 'one append-only conversation, with a registered check, compaction and resume' },
   loose: { group: 'run', help: "one free loop with every tool, instead of the foreman's phases" },
-  headless: { group: 'run', help: "nobody to ask: the agent takes its own default and notes it (also when stdout isn't a terminal)" },
+  headless: { group: 'run', help: "nobody to ask: the agent takes its own default and notes it (also when stdin or stderr isn't a terminal)" },
   json: { group: 'run', help: 'print the result as JSON' },
   'wall-min': { group: 'run', arg: '<n>', help: 'stop after this many minutes (default 30)' },
   'no-global': { group: 'run', help: "don't load skills and packages from `~/.anu`" },

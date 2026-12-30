@@ -38,7 +38,8 @@ notice instead. `--strict-mcp-config` reads only the `--mcp-config` files.
 ## In the chat
 
 - **Tools:** each tool is named `mcp__<server>__<tool>`. A tool whose server marks it read-only (`readOnlyHint`) runs
-  under the same rules as parmanu's read tools; every other MCP tool asks first under the default permission mode.
+  under the same rules as parmanu's read tools; every other MCP tool asks first in the `default` and
+  `acceptEdits` permission modes. In `auto`, the mode parmanu starts in, it runs without asking.
   Permission rules can name them, such as `mcp__github__*`.
 - **Prompts:** each prompt is a command, `/mcp__<server>__<prompt> [args]`. Arguments fill in order, and the last one
   takes the rest of the line. The prompt's text is sent as your message.
@@ -57,4 +58,5 @@ tools are there. A server that fails to connect shows a notice, and the chat goe
 | `ANU_MCP_TIMEOUT` | `30000` | ms to connect to a server and list its tools, prompts and resources |
 | `ANU_MCP_TOOL_TIMEOUT` | `600000` | ms one tool call may take |
 
-MCP servers are chat-only. `anu --agent`, `-p` and the evals do not start them.
+MCP servers start in the chat, in [`-p` on the chat engine](headless.md#-p-one-message), in `--mode rpc` and in the SDK. Plain
+`anu -p`, `anu run` and the evals do not start them.

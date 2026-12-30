@@ -121,7 +121,7 @@ body{margin:0}
     <!--standalone--><div class="vtop"><span class="vbrand">parmanu</span><button class="vtheme" id="theme" aria-label="Toggle light or dark theme">◐ Theme</button></div><!--/standalone-->
     <h1>Small local models against Claude Haiku.</h1>
     <p>The same nine browser apps, built from one prompt in a folder holding only the prompt and some basic tests, by four local Qwen models (4B to 35B) and by Claude Haiku. Every app was used by hand in a browser. At 27B and 35B, parmanu gets to within a point of Haiku's 27 out of 27. pi and Claude Code, running the same local models, score 5 to 9.</p>
-    <nav aria-label="Sections"><a href="../">All benchmarks</a><a href="../apps/">9B run</a><a href="#size">By model size</a><a href="#tasks">Task by task</a><a href="#time">Time</a><a href="#mix">Grades</a><a href="#why">Why the others lost</a><a href="#caveats">What this doesn't show</a><a href="#table">All results</a></nav>
+    <nav aria-label="Sections"><a href="../">All benchmarks</a><a href="../real/">Real projects</a><a href="../apps/">9B run</a><a href="#size">By model size</a><a href="#tasks">Task by task</a><a href="#time">Time</a><a href="#mix">Grades</a><a href="#why">Why the others lost</a><a href="#caveats">What this doesn't show</a><a href="#table">All results</a></nav>
   </div>
   <section class="receipt" aria-label="Headline numbers">
     <div class="bill-head vmono"><span>Prompt-Vault, 9 apps, hand-checked</span><span>2026-12-22</span></div>
@@ -191,7 +191,7 @@ body{margin:0}
     <div class="tile loss"><div class="v">6 of 9</div><div class="l">pi + 35B-A3B</div><div class="s">The same stop as on the 27B: this is a Qwen-family habit, not one model's.</div></div>
     <div class="tile"><div class="v"><span class="mark"></span>0 of 9</div><div class="l">parmanu + 27B or 35B-A3B</div><div class="s">Notices the cut-off and asks again with a smaller output cap, so the model has to act.</div></div>
   </div>
-  <p class="vnote">Tasks lost to the cut-off loop, by harness. parmanu 0.4.14 had a different problem on the 35B: five runs crashed on Bun's built-in 300-second fetch timeout, because agent mode doesn't stream and a long reply is silent until it finishes. 0.4.15 turns that timeout off. All five tasks were then rerun, and each scored 3.</p>
+  <p class="vnote">Tasks lost to the cut-off loop, by harness. parmanu 0.4.14 had a different problem on the 35B: four runs crashed on Bun's built-in 300-second fetch timeout, because agent mode doesn't stream and a long reply is silent until it finishes. 0.4.15 turns that timeout off. Those four tasks, and the sorting visualizer 0.4.14 had got wrong, were then rerun, and each scored 3.</p>
 </section>
 
 <h2 class="sec" id="caveats">What this doesn't show</h2>
@@ -200,7 +200,7 @@ body{margin:0}
     <li><b>The 0.4.15 scores are composites.</b> On the 27B, the four tasks that parmanu's context mode dropped were rerun with the spec audit on. On the 35B, the five tasks that 0.4.14 lost were rerun. A clean 9-task run of 0.4.15 on the 27B hasn't been done. The 35B's one full run on a 0.4.15 predecessor scored 25.</li>
     <li><b>One run per cell.</b> Any score could move by a point or two on a second run.</li>
     <li><b>Speed.</b> The 0.4.15 reruns took 9 to 18 minutes per app on two 16 GB consumer GPUs. Haiku is much faster.</li>
-    <li><b>The prompts are public.</b> Prompt-Vault apps are small and self-contained. Real repositories are the job of the SWE-bench subset, which hasn't been run yet.</li>
+    <li><b>The prompts are public.</b> Prompt-Vault apps are small and self-contained. For work in real repositories, see <a href="../real/">Real projects</a>.</li>
   </ul>
 </section>
 
@@ -237,7 +237,7 @@ const SIZE=[
  {m:'Qwen3.5 4B',parmanu:6,pi:5,oc:6,note:'parmanu 0.4.14 agent mode. The default chat scored 4.'},
  {m:'Qwen3.5 9B',parmanu:11,pi:7,oc:6,note:'parmanu 0.4.14 agent mode. The default chat scored 10.'},
  {m:'Qwen 27B',parmanu:25,p15:27,pi:6,cc:9,note:'0.4.15: context-mode run with its four lost tasks rerun.'},
- {m:'Qwen4 35B-A3B',parmanu:12,p15:26,pi:5,note:'0.4.14 lost five tasks to the Bun timeout. 0.4.15: those five rerun. One full run on a 0.4.15 predecessor scored 25.'}];
+ {m:'Qwen4 35B-A3B',parmanu:12,p15:26,pi:5,note:'0.4.14 lost four tasks to the Bun timeout and got a fifth wrong. 0.4.15: those five rerun. One full run on a 0.4.15 predecessor scored 25.'}];
 // legend
 const lg=document.getElementById('size-legend');
 lg.innerHTML=H.map(h=>`<span><i style="background:${h.c}"></i>${h.n}</span>`).join('')+'<span><i class="out"></i>parmanu 0.4.15 build</span><span><i class="ref"></i>Claude Haiku, 27</span>';
@@ -292,7 +292,7 @@ heat('heat27',T27);heat('heat35',T35);
   {h:'parmanu',m:'4B',v:6,t:149,lab:'0.4.14 agent',dx:10,dy:16},{h:'pi',m:'4B',v:5,t:95,dx:10,dy:16},{h:'oc',m:'4B',v:6,t:90,dx:8,dy:-10},
   {h:'parmanu',m:'9B',v:11,t:155,lab:'0.4.14 agent',dx:10,dy:-8},{h:'pi',m:'9B',v:7,t:73,dx:-10,dy:-8,end:1},{h:'oc',m:'9B',v:6,t:87,dx:-10,dy:-8,end:1},
   {h:'parmanu',m:'27B',v:25,t:87,lab:'0.4.14 agent',dx:10,dy:5},{h:'pi',m:'27B',v:6,t:40,dx:-10,dy:-6,end:1},{h:'cc',m:'27B',v:9,t:156,dx:10,dy:5},
-  {h:'parmanu',m:'35B-A3B',v:25,t:47,lab:'0.4.15 predecessor',dx:-10,dy:-10,end:1},{h:'parmanu',m:'35B-A3B',v:12,t:48,lab:'0.4.14 agent, 5 crashed',dx:10,dy:5},{h:'pi',m:'35B-A3B',v:5,t:43,dx:10,dy:18}];
+  {h:'parmanu',m:'35B-A3B',v:25,t:47,lab:'0.4.15 predecessor',dx:-10,dy:-10,end:1},{h:'parmanu',m:'35B-A3B',v:12,t:48,lab:'0.4.14 agent, 4 crashed',dx:10,dy:5},{h:'pi',m:'35B-A3B',v:5,t:43,dx:10,dy:18}];
  document.getElementById('time-legend').innerHTML=H.map(h=>`<span><i style="background:${h.c}"></i>${h.n}</span>`).join('')+'<span><i class="ref"></i>Claude Haiku, 27</span>';
  const W=1080,L=56,R=40,T=20,B=48,Hh=420,xm=180;
  const svg=S('svg',{viewBox:`0 0 ${W} ${Hh}`,role:'img','aria-label':'Score out of 27 against minutes for all nine apps, one dot per full run'});

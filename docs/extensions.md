@@ -1,7 +1,8 @@
 # Extensions
 
 An extension is a TypeScript or JavaScript file that adds tools, slash commands and event handlers to the chat. parmanu
-runs it with Bun, so a `.ts` file needs no build step. `anu run` and `anu eval` never load extensions.
+runs it with Bun, so a `.ts` file needs no build step. They also load in
+[`-p` on the chat engine](headless.md#-p-one-message), `--mode rpc` and the SDK. Plain `anu -p`, `anu run` and `anu eval` never load them.
 
 ## Where extensions come from
 
@@ -9,7 +10,8 @@ runs it with Bun, so a `.ts` file needs no build step. `anu run` and `anu eval` 
 2. `.anu/extensions/*.ts|js|mjs` in a trusted project (`anu trust`).
 3. Each `--extension <file>` (or `-e <file>`).
 
-`--no-extensions` skips 1 and 2 and keeps the `-e` files. `/hooks` lists what loaded.
+Installed [packages](packages.md) can bring extensions too. `--no-extensions` skips those, 1 and 2, and keeps the `-e`
+files. `/hooks` lists what loaded.
 
 ## An extension
 
@@ -42,7 +44,7 @@ export default function (parmanu) {
 - `parmanu.registerCommand(name, { description, run(arg) })`: `/name arg` in the chat. Built-in command names are taken.
 - `parmanu.notify(text, tone?)`: a note in the transcript (`dim`, `yellow` or `red`).
 - `parmanu.sendUserMessage(text)`: sends a message as if the user typed it (after the running turn).
-- `anu.exec(cmd, { timeoutMs? })`: runs a shell command; resolves `{ code, stdout, stderr }`.
+- `parmanu.exec(cmd, { timeoutMs? })`: runs a shell command; resolves `{ code, stdout, stderr }`.
 - `parmanu.on(event, handler)`: handlers run in load order and may be async.
 
 | Event | Gets | May return |

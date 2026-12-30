@@ -11,3 +11,4 @@ launch/
 .env
 .env.*
 *.local.json
+.wiki/

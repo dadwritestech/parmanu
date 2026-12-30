@@ -39,7 +39,7 @@ export function packagesMain(cmd: string, argv: string[], io: IO): number {
       const { entry, res } = install(args[0]!, c);
       io.out(`Installed ${entry.name} (${res.kind === 'claude-plugin' ? 'Claude Code plugin' : 'package'}, ${entry.kind}): ${summary(res)}`);
       for (const w of res.warnings) io.err(`warning: ${w}`);
-      if (res.agents.length) io.out('Its agents load once parmanu has subagents.');
+      if (res.agents.length) io.out('Its agents load as subagents in the next chat.');
       if (local && !isTrusted(io.env, root)) io.out('It loads in this project once you trust it: anu trust');
       return 0;
     }

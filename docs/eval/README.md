@@ -50,7 +50,7 @@ The runner reads these too:
 Use one model at a time, and unload any other model on the router first. Run the dev split for each config:
 
 ```bash
-anu eval polyglot --bench ../polyglot-benchmark --config anu --model qwen3.8-27b-ud-q6-k
+anu eval polyglot --bench ../polyglot-benchmark --config parmanu --model qwen3.8-27b-ud-q6-k
 anu eval polyglot --bench ../polyglot-benchmark --config parmanu-loose --model qwen3.8-27b-ud-q6-k
 anu eval polyglot --bench ../polyglot-benchmark --config aider --model qwen3.8-27b-ud-q6-k
 anu eval polyglot --bench ../polyglot-benchmark --config opencode --model qwen3.8-27b-ud-q6-k
@@ -81,7 +81,7 @@ Below the table, an exact McNemar test pairs parmanu with each other config on t
 ## Fairness rules
 
 - Every agent gets:
-  - the same model, temperature 0.2 and a 32k context
+  - the same model, temperature 0.2 and a 64k (65,536-token) context
   - the same prompt (aider's benchmark prompt)
   - the same test command, which runs Docker with `--network none` on a read-only mount
 - Scoring copies only the solution files into a fresh copy of the exercise, so edits to tests or build files do not count.

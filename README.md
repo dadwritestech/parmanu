@@ -51,9 +51,11 @@ Nine browser apps from [Prompt-Vault](https://github.com/dadwritestech/Prompt-Va
 |---|---|---|---|---|
 | Qwen 27B | 27* | 6 | 9 | 27 |
 | Qwen4 35B-A3B | 26* | 5 | – | |
-| Qwen3.5 9B | 11 | 7 | – | |
+| Qwen3.5 9B | 11\*\* | 7 | – | |
 
 \* 0.4.15, with only the tasks 0.4.14 lost rerun on it; 0.4.14 scored 25 on the 27B and 12 on the 35B. pi and Claude Code lose most of their tasks to the same thing: the model thinks past the output cap and stops before calling a tool. parmanu notices the cut-off and asks again. Every harness had the same tests and was told to run them until they passed; parmanu also ran them by itself after each edit, because the folder's `anu.toml` named them as its check. The tests don't count toward the score. One run per cell. Details: [parmanu.dev/benchmarks/models](https://parmanu.dev/benchmarks/models/) and [the 9B run](https://parmanu.dev/benchmarks/apps/).
+
+\*\* The headless agent (`anu --agent`). parmanu's default mode scored 10.
 
 ### Real changes in existing projects
 

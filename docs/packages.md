@@ -17,7 +17,7 @@ anu install fmt@acme                  # a plugin from a marketplace you added
 - `anu update [name]` pulls git packages and updates npm ones. A folder package is read in place and needs no update.
 - `anu remove <name>` removes a package. A folder package's files are left where they are.
 
-Packages install into `~/.anu` (`$ANU_HOME`) and load in every chat. Add `-l` to install into this project's
+Packages install into `~/.anu` (`$ANU_HOME`) and load in every chat, except with `--no-global`. Add `-l` to install into this project's
 `.anu/packages.json` instead. A project's packages load only once you trust the project (`anu trust`), and they load
 before the global ones.
 
@@ -76,7 +76,7 @@ A Claude Code plugin (it has `.claude-plugin/plugin.json`):
 | `commands/*.md` | prompt templates |
 | `skills/<name>/SKILL.md` | skills |
 | `hooks/hooks.json` | hooks, with `${CLAUDE_PLUGIN_ROOT}` set to the plugin's folder |
-| `agents/*.md` | listed; they load once parmanu has subagents |
+| `agents/*.md` | [subagents](agents.md) |
 
 A parmanu package names its parts under a `"parmanu"` key in `package.json` (a `"pi"` key is read too):
 

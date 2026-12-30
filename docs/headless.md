@@ -1,8 +1,9 @@
 # Headless, JSON, RPC and the SDK
 
 parmanu runs without its screen in three ways: `-p` for one message, `--mode rpc` for a session another program drives,
-and the SDK for a session inside your own TypeScript program. All three build the same chat session as the screen:
-the same settings, permissions, hooks, extensions and MCP servers.
+and the SDK for a session inside your own TypeScript program. RPC and the SDK build the same chat session as the screen:
+the same settings, permissions, hooks, extensions and MCP servers. So does `-p` with one of the flags below. Plain `-p` is
+an unattended agent run: it reads your settings, but has no permissions, hooks, extensions, MCP servers or web tools.
 
 ## -p: one message
 
@@ -24,6 +25,7 @@ Any of these flags runs the message on the chat engine instead:
 | Flag | Meaning |
 |---|---|
 | `--output-format text\|json\|stream-json` | how the answer is printed |
+| `--model <provider>/<id>` | use a hosted model (a local model id keeps the agent run) |
 | `--include-partial-messages` | stream-json also prints the model's text as it streams (`delta` lines) |
 | `-c`, `--continue` | continue the last session in this repo |
 | `--session <id\|path>` | continue that session |
@@ -31,7 +33,7 @@ Any of these flags runs the message on the chat engine instead:
 | `--disallowedTools <rules>` | deny rules for this run |
 
 `--allowed-tools` and `--disallowed-tools` work too. A rule list may be split by commas or spaces; spaces inside
-parentheses stay. Nobody can answer a permission question in `-p`, so a tool that would ask is refused: allow it with
+parentheses stay. Nobody can answer a permission question in these runs, so a tool that would ask is refused: allow it with
 `--allowedTools` or `--permission-mode`.
 
 The result object:
@@ -43,8 +45,8 @@ The result object:
 
 stream-json starts with `{"type":"system","subtype":"init","session_id":…,"model":…,"cwd":…,"mcp_servers":[…],
 "permission_mode":…,"version":…}`. Each event follows as `{"type":"user"|"assistant"|"ledger"|"todos"|"agent"|"note"|…}`,
-and the result line comes last. The exit code is 0 when the turn is done, 2 for an infrastructure error (the model
-could not be reached) and 1 otherwise. Warnings go to stderr.
+and the result line comes last. The exit code is 0 when the turn is done, 2 when the model could not be reached or
+the run ended without a result, and 1 otherwise. Warnings go to stderr.
 
 ## --mode rpc: a session over JSON lines
 

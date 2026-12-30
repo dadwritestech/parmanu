@@ -32,8 +32,8 @@ same files.
 
 | Agent | Tools | For |
 | --- | --- | --- |
-| `general-purpose` | all | research and multi-step work that would fill the conversation |
-| `explore` | read, glob, grep, lookup, skill, docs | fast, read-only search of the codebase |
+| `general-purpose` | all but `task`, `todo_write` and `exit_plan_mode` | research and multi-step work that would fill the conversation |
+| `explore` | read, glob, grep, lookup, skill, docs, notebook_read, web_fetch, web_search, lsp | fast, read-only search of the codebase |
 
 ## Agent files
 
@@ -52,7 +52,7 @@ Review the diff you are given. Report bugs with file:line and a one-line fix. Sa
 - `name`: lowercase letters, digits and dashes (default: the file name).
 - `description` (required): when to use it. The model reads it in the task tool's description.
 - `tools`: a comma list, `[a, b]` or a YAML list. Claude Code's names (`Read`, `Write`, `Edit`, `MultiEdit`, `Glob`,
-  `Grep`, `LS`, `Bash`) become parmanu's; other names (`mcp__server__tool`) are kept. Leave it out, or write `*`, for
+  `Grep`, `LS`, `Bash`, `Skill`, `WebFetch`, `WebSearch`, `NotebookRead`, `NotebookEdit`, `LSP`) become parmanu's; other names (`mcp__server__tool`) are kept. Leave it out, or write `*`, for
   every tool.
 - `model`: a model from your models.json. A hosted model runs the agent on that provider; a local model, `inherit` or
   none uses the chat's model (a second local model would have to load beside it).

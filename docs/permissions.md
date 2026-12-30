@@ -3,7 +3,8 @@
 In the chat, parmanu decides before every tool call whether it runs, asks you first, or is refused. It reads the same
 `permissions` settings Claude Code does, so a project set up for Claude Code behaves the same way in parmanu.
 
-`anu -p` and `anu run` don't use permissions: they run unattended, as before.
+Plain `anu -p` and `anu run` don't use permissions: they run unattended. [`-p` on the chat engine](headless.md#-p-one-message), `--mode rpc` and the SDK do use
+them. When nobody is there to answer, a call that would ask is refused, and so is a destructive command.
 
 ## Modes
 

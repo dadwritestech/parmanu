@@ -27,7 +27,7 @@ anu learn approve <name>    # move it to .anu/skills/<name>/SKILL.md
 anu learn reject <name>     # drop it; its lessons are not proposed again
 ```
 
-Candidates wait in `.anu/learned/<name>/`. Approving one copies it to `.anu/skills/`, where new sessions load it
+Candidates wait in `.anu/learned/<name>/`. Approving one moves it to `.anu/skills/`, where new sessions load it
 like any other project skill (the project has to be trusted: `/trust`). In the chat, `/learn` does the same: pick a
 skill, then Show, Approve or Reject. After approving, `/reload` loads it into the current chat.
 

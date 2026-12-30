@@ -75,7 +75,7 @@ Every command and flag of `anu` (and `parmanu`, the same program). `anu --help` 
 |---|---|
 | `--agent` | one append-only conversation, with a registered check, compaction and resume |
 | `--loose` | one free loop with every tool, instead of the foreman's phases |
-| `--headless` | nobody to ask: the agent takes its own default and notes it (also when stdout isn't a terminal) |
+| `--headless` | nobody to ask: the agent takes its own default and notes it (also when stdin or stderr isn't a terminal) |
 | `--json` | print the result as JSON |
 | `--wall-min <n>` | stop after this many minutes (default 30) |
 | `--no-global` | don't load skills and packages from `~/.anu` |
